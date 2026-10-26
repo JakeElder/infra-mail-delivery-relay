@@ -10,9 +10,11 @@ state, or change suppression state.
 | --- | --- |
 | `email.queued` | `queued` |
 | `email.delivered` | `delivered` |
+| `email.deferred` | `deferred` |
+| `email.bounced` | `bounced` |
+| `email.spam` | `spam` |
 
-Other authentic events return 204 and are ignored. This includes
-`email.deferred`, `email.bounced`, and `email.spam`.
+Other authentic events return 204 and are ignored.
 
 ## Endpoint
 

@@ -52,7 +52,7 @@ func MailPaceBody(t testing.TB, event string) string {
 	body, err := json.Marshal(map[string]any{
 		"event": event,
 		"payload": map[string]any{
-			"status":     "delivered",
+			"status":     strings.TrimPrefix(event, "email."),
 			"id":         42,
 			"domain_id":  7,
 			"created_at": "2026-10-26T03:20:00.000Z",

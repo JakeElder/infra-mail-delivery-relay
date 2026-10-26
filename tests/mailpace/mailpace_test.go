@@ -22,6 +22,9 @@ func TestNormalizeSupportedEvents(t *testing.T) {
 	}{
 		{providerEvent: "email.queued", kind: webhook.EmailQueued},
 		{providerEvent: "email.delivered", kind: webhook.EmailDelivered},
+		{providerEvent: "email.deferred", kind: webhook.EmailDeferred},
+		{providerEvent: "email.bounced", kind: webhook.EmailBounced},
+		{providerEvent: "email.spam", kind: webhook.EmailSpam},
 	} {
 		t.Run(test.providerEvent, func(t *testing.T) {
 			event, err := provider.Normalize([]byte(testutil.MailPaceBody(t, test.providerEvent)))
@@ -47,7 +50,7 @@ func TestNormalizeSupportedEvents(t *testing.T) {
 
 func TestNormalizeUnsupportedEvents(t *testing.T) {
 	provider := mailpace.New(testutil.PublicKey())
-	for _, eventName := range []string{"email.deferred", "email.bounced", "email.spam"} {
+	for _, eventName := range []string{"email.opened", "email.unknown"} {
 		t.Run(eventName, func(t *testing.T) {
 			_, err := provider.Normalize([]byte(testutil.MailPaceBody(t, eventName)))
 			var unsupported *webhook.UnsupportedEventError

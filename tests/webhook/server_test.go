@@ -28,7 +28,7 @@ func newTestServer(t *testing.T) (http.Handler, ed25519.PrivateKey, *bytes.Buffe
 	return webhook.NewServer(mailpace.New(publicKey), logger), privateKey, &output
 }
 
-func TestWebhookAcceptsQueuedAndDelivered(t *testing.T) {
+func TestWebhookAcceptsSupportedEvents(t *testing.T) {
 	handler, privateKey, output := newTestServer(t)
 	for _, test := range []struct {
 		providerEvent string
@@ -36,6 +36,9 @@ func TestWebhookAcceptsQueuedAndDelivered(t *testing.T) {
 	}{
 		{providerEvent: "email.queued", kind: "queued"},
 		{providerEvent: "email.delivered", kind: "delivered"},
+		{providerEvent: "email.deferred", kind: "deferred"},
+		{providerEvent: "email.bounced", kind: "bounced"},
+		{providerEvent: "email.spam", kind: "spam"},
 	} {
 		t.Run(test.providerEvent, func(t *testing.T) {
 			output.Reset()
@@ -87,7 +90,7 @@ func TestWebhookRedeliveryIsSafe(t *testing.T) {
 
 func TestWebhookIgnoresUnsupportedSignedEvents(t *testing.T) {
 	handler, privateKey, output := newTestServer(t)
-	for _, eventName := range []string{"email.deferred", "email.bounced", "email.spam"} {
+	for _, eventName := range []string{"email.opened", "email.unknown"} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, testutil.SignedWebhookRequest(t, privateKey, testutil.MailPaceBody(t, eventName)))
 		if response.Code != http.StatusNoContent {
@@ -96,10 +99,10 @@ func TestWebhookIgnoresUnsupportedSignedEvents(t *testing.T) {
 	}
 	logs := output.String()
 	if strings.Contains(logs, "mail webhook received") ||
-		strings.Count(logs, "mail webhook ignored") != 3 {
+		strings.Count(logs, "mail webhook ignored") != 2 {
 		t.Fatalf("unexpected logs:\n%s", logs)
 	}
-	if !strings.Contains(logs, `providerEvent: "email.bounced"`) {
+	if !strings.Contains(logs, `providerEvent: "email.opened"`) {
 		t.Fatalf("ignored event missing provider event:\n%s", logs)
 	}
 }

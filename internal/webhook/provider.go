@@ -18,6 +18,9 @@ type EmailKind string
 const (
 	EmailQueued    EmailKind = "queued"
 	EmailDelivered EmailKind = "delivered"
+	EmailDeferred  EmailKind = "deferred"
+	EmailBounced   EmailKind = "bounced"
+	EmailSpam      EmailKind = "spam"
 )
 
 type EmailEvent struct {

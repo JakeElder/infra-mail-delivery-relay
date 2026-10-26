@@ -57,6 +57,12 @@ func (p *Provider) Normalize(body []byte) (webhook.EmailEvent, error) {
 		kind = webhook.EmailQueued
 	case "email.delivered":
 		kind = webhook.EmailDelivered
+	case "email.deferred":
+		kind = webhook.EmailDeferred
+	case "email.bounced":
+		kind = webhook.EmailBounced
+	case "email.spam":
+		kind = webhook.EmailSpam
 	case "":
 		return webhook.EmailEvent{}, errors.New("missing webhook event")
 	default:
