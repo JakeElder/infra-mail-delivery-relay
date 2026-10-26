@@ -1,0 +1,4 @@
+apiVersion: v2
+name: infra-mail-hooks
+type: application
+version: 0.1.0

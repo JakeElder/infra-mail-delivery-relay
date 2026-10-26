@@ -1,0 +1,100 @@
+package telemetry
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+
+	"infra-mail-hooks/internal/config"
+	"infra-mail-hooks/internal/logging"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/sdk/log"
+	"go.opentelemetry.io/otel/sdk/resource"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+)
+
+type Telemetry struct {
+	traces *sdktrace.TracerProvider
+	logs   *log.LoggerProvider
+}
+
+func Setup(
+	ctx context.Context,
+	settings config.Config,
+	stdout io.Writer,
+) (*slog.Logger, *Telemetry, error) {
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+		propagation.TraceContext{},
+		propagation.Baggage{},
+	))
+	if !settings.OTELEnabled {
+		return logging.New(stdout, settings.LogLevel, config.IsTerminal(stdout), nil),
+			&Telemetry{}, nil
+	}
+
+	// Later detectors override earlier resource attributes; env is last.
+	res, err := resource.New(ctx,
+		resource.WithAttributes(
+			attribute.String("service.name", settings.OTELServiceName),
+			attribute.String("deployment.environment.name", environmentName()),
+			attribute.String("oo.stream", "apps"),
+		),
+		resource.WithHost(),
+		resource.WithProcess(),
+		resource.WithFromEnv(),
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	traceExporter, err := otlptracehttp.New(ctx,
+		otlptracehttp.WithEndpointURL(settings.OTELExporterEndpoint+"/v1/traces"),
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	traces := sdktrace.NewTracerProvider(
+		sdktrace.WithBatcher(traceExporter),
+		sdktrace.WithResource(res),
+	)
+	logExporter, err := otlploghttp.New(ctx,
+		otlploghttp.WithEndpointURL(settings.OTELExporterEndpoint+"/v1/logs"),
+	)
+	if err != nil {
+		_ = traces.Shutdown(context.Background())
+		return nil, nil, err
+	}
+	batch := log.NewBatchProcessor(logExporter)
+	logs := log.NewLoggerProvider(
+		log.WithResource(res),
+		log.WithProcessor(&logging.LowercaseSeverityProcessor{Next: batch}),
+	)
+	otel.SetTracerProvider(traces)
+	return logging.New(stdout, settings.LogLevel, config.IsTerminal(stdout), logs),
+		&Telemetry{traces: traces, logs: logs}, nil
+}
+
+func environmentName() string {
+	// Production deployments set NODE_ENV for parity with Bun app resources.
+	if value := os.Getenv("NODE_ENV"); value != "" {
+		return value
+	}
+	return "development"
+}
+
+func (t *Telemetry) Shutdown(ctx context.Context) error {
+	var errs []error
+	if t.traces != nil {
+		errs = append(errs, t.traces.Shutdown(ctx))
+	}
+	if t.logs != nil {
+		errs = append(errs, t.logs.Shutdown(ctx))
+	}
+	return errors.Join(errs...)
+}

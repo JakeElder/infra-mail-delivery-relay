@@ -1,0 +1,165 @@
+package webhook_test
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"infra-mail-hooks/internal/logging"
+	"infra-mail-hooks/internal/mailpace"
+	"infra-mail-hooks/internal/webhook"
+	"infra-mail-hooks/tests/testutil"
+)
+
+func newTestServer(t *testing.T) (http.Handler, ed25519.PrivateKey, *bytes.Buffer) {
+	t.Helper()
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	logger := logging.New(&output, slog.LevelDebug, false, nil)
+	return webhook.NewServer(mailpace.New(publicKey), logger), privateKey, &output
+}
+
+func TestWebhookAcceptsQueuedAndDelivered(t *testing.T) {
+	handler, privateKey, output := newTestServer(t)
+	for _, test := range []struct {
+		providerEvent string
+		kind          string
+	}{
+		{providerEvent: "email.queued", kind: "queued"},
+		{providerEvent: "email.delivered", kind: "delivered"},
+	} {
+		t.Run(test.providerEvent, func(t *testing.T) {
+			output.Reset()
+			body := testutil.MailPaceBody(t, test.providerEvent)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, testutil.SignedWebhookRequest(t, privateKey, body))
+			if response.Code != http.StatusNoContent || response.Body.Len() != 0 {
+				t.Fatalf("response = %d %q", response.Code, response.Body.String())
+			}
+			logs := output.String()
+			for _, want := range []string{
+				"INFO: mail webhook received",
+				`event.name: "mail.webhook.received"`,
+				`esp: "mailpace"`,
+				`kind: "` + test.kind + `"`,
+				`messageId: "<provider-42@mailer.mailpace.com>"`,
+				`tag: "` + testutil.CorrelationTag + `"`,
+			} {
+				if !strings.Contains(logs, want) {
+					t.Fatalf("logs missing %q:\n%s", want, logs)
+				}
+			}
+			for _, private := range []string{
+				"recipient@example.com", "sender@example.com", "private subject",
+				"private html", "private text",
+			} {
+				if strings.Contains(logs, private) {
+					t.Fatalf("logs leaked payload data %q:\n%s", private, logs)
+				}
+			}
+		})
+	}
+}
+
+func TestWebhookRedeliveryIsSafe(t *testing.T) {
+	handler, privateKey, output := newTestServer(t)
+	body := testutil.MailPaceBody(t, "email.delivered")
+	for range 2 {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, testutil.SignedWebhookRequest(t, privateKey, body))
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("redelivery response = %d", response.Code)
+		}
+	}
+	if count := strings.Count(output.String(), "INFO: mail webhook received"); count != 2 {
+		t.Fatalf("received log count = %d, want 2", count)
+	}
+}
+
+func TestWebhookIgnoresUnsupportedSignedEvents(t *testing.T) {
+	handler, privateKey, output := newTestServer(t)
+	for _, eventName := range []string{"email.deferred", "email.bounced", "email.spam"} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, testutil.SignedWebhookRequest(t, privateKey, testutil.MailPaceBody(t, eventName)))
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("%s response = %d", eventName, response.Code)
+		}
+	}
+	logs := output.String()
+	if strings.Contains(logs, "mail webhook received") ||
+		strings.Count(logs, "mail webhook ignored") != 3 {
+		t.Fatalf("unexpected logs:\n%s", logs)
+	}
+	if !strings.Contains(logs, `providerEvent: "email.bounced"`) {
+		t.Fatalf("ignored event missing provider event:\n%s", logs)
+	}
+}
+
+func TestWebhookRejectsBeforeNormalization(t *testing.T) {
+	handler, privateKey, output := newTestServer(t)
+	body := testutil.MailPaceBody(t, "email.queued")
+	req := testutil.SignedWebhookRequest(t, privateKey, body)
+	req.Header.Set("X-MailPace-Signature", base64.StdEncoding.EncodeToString([]byte("bad")))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, req)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("response = %d, want 401", response.Code)
+	}
+	logs := output.String()
+	if !strings.Contains(logs, `reason: "invalid_signature"`) ||
+		strings.Contains(logs, "mail webhook received") {
+		t.Fatalf("unexpected logs:\n%s", logs)
+	}
+}
+
+func TestWebhookRejectsSignedMalformedPayload(t *testing.T) {
+	handler, privateKey, output := newTestServer(t)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, testutil.SignedWebhookRequest(t, privateKey, `{`))
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("response = %d, want 400", response.Code)
+	}
+	if !strings.Contains(output.String(), `reason: "invalid_payload"`) {
+		t.Fatalf("missing rejection log:\n%s", output.String())
+	}
+}
+
+func TestWebhookBoundsBodySize(t *testing.T) {
+	handler, privateKey, _ := newTestServer(t)
+	body := strings.Repeat(" ", 2*1024*1024+1)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, testutil.SignedWebhookRequest(t, privateKey, body))
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("response = %d, want 400", response.Code)
+	}
+}
+
+func TestHealthAndRouting(t *testing.T) {
+	handler, _, _ := newTestServer(t)
+	for _, path := range []string{"/healthz", "/readyz"} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusOK || response.Body.String() != "ok\n" {
+			t.Fatalf("%s response = %d %q", path, response.Code, response.Body.String())
+		}
+	}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/webhooks/mailpace", nil))
+	if response.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET webhook response = %d, want 405", response.Code)
+	}
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/webhooks/other", nil))
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("unknown provider response = %d, want 404", response.Code)
+	}
+}

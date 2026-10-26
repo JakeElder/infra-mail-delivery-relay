@@ -1,0 +1,27 @@
+style: github
+template: CHANGELOG.tpl.md
+info:
+  title: CHANGELOG
+  repository_url: http://10.10.0.31:3000/infra/infra-mail-hooks
+options:
+  tag_filter_pattern: '^v'
+  sort: semver
+  commits:
+    filters:
+      Type:
+        - feat
+        - fix
+        - perf
+        - refactor
+        - docs
+        - chore
+  commit_groups:
+    group_by: Type
+    sort: semver
+    title_maps:
+      feat: Features
+      fix: Bug Fixes
+      perf: Performance
+      refactor: Refactoring
+      docs: Documentation
+      chore: Chores

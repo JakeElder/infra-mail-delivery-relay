@@ -1,0 +1,72 @@
+name: release
+
+# Single job, in order: verify -> version -> image -> git. The image is
+# pushed BEFORE the values bump lands on main, so the tag git references
+# always exists in the registry. CD: the release-commit push fires the
+# gitea webhook; Argo CD refreshes + auto-syncs (pull model - no cluster
+# credentials on the runner).
+on:
+  push:
+    branches: [main]
+
+env:
+  TZ: Asia/Bangkok
+
+jobs:
+  release:
+    runs-on: self-hosted
+    if: ${{ !contains(github.event.head_commit.message, '[skip ci]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: configure git
+        run: |
+          git config user.name "ci"
+          git config user.email "ci@2pm.io"
+      # The runner host has no Go toolchain; verify inside the same image
+      # the Dockerfile builds from. Tests use generated keys and no env.
+      - name: vet + test
+        run: |
+          docker run --rm -v "$PWD":/src -w /src golang:1.27-alpine \
+            sh -c "go vet ./... && go test ./..."
+      - name: compute next version
+        id: ver
+        run: |
+          set -e
+          CUR="$(svu current | sed 's/^v//')"
+          NEXT="$(svu next --always | sed 's/^v//')"
+          echo "current=$CUR next=$NEXT"
+          if [ "$CUR" = "$NEXT" ]; then
+            echo "no versionable commits since v$CUR - skipping release"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "release=true" >> "$GITHUB_OUTPUT"
+          echo "tag=v$NEXT" >> "$GITHUB_OUTPUT"
+          echo "version=$NEXT" >> "$GITHUB_OUTPUT"
+      - name: build + push image
+        if: steps.ver.outputs.release == 'true'
+        env:
+          DOCKER_BUILDKIT: "1"
+          BUILDKIT_PROGRESS: "plain"
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -e
+          echo "${{ secrets.REGISTRY_TOKEN }}" | docker login 10.10.0.31:3000 -u jake --password-stdin
+          IMG=10.10.0.31:3000/infra/infra-mail-hooks:$VERSION
+          docker build -t "$IMG" .
+          docker push "$IMG"
+      - name: changelog + bump chart tag
+        if: steps.ver.outputs.release == 'true'
+        run: |
+          git-chglog --next-tag "${{ steps.ver.outputs.tag }}" -o CHANGELOG.md
+          sed -i "s|^  tag: .*|  tag: \"${{ steps.ver.outputs.version }}\"|" helm-charts/infra-mail-hooks/values.yaml
+      - name: commit, tag, push
+        if: steps.ver.outputs.release == 'true'
+        run: |
+          git add CHANGELOG.md helm-charts/infra-mail-hooks/values.yaml
+          git commit -m "chore(release): ${{ steps.ver.outputs.version }} [skip ci]"
+          git tag "${{ steps.ver.outputs.tag }}"
+          git push origin main
+          git push origin "${{ steps.ver.outputs.tag }}"
