@@ -1,6 +1,6 @@
 image:
   repository: 10.10.0.31:3000/infra/infra-mail-hooks
-  tag: "0.2.0"
+  tag: "0.3.0"
 
 imagePullSecrets:
   - name: gitea-registry
