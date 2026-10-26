@@ -35,3 +35,12 @@ tolerations:
   - key: node-role.kubernetes.io/workloads
     operator: Exists
     effect: NoSchedule
+
+gateway:
+  name: traefik
+  namespace: kube-system
+  httpsListener: infra-https
+  host: infra.2pm.io
+  path: /webhooks/mailpace
+
+clusterIssuer: letsencrypt-prod

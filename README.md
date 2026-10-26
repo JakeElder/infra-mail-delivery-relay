@@ -136,4 +136,5 @@ go vet ./...
 The command is in `cmd/infra-mail-hooks`, implementation packages are in
 `internal`, and mirrored external tests are in `tests`. The Gitea workflow
 runs tests, versions with svu, pushes the image, and bumps the chart's image
-tag. Deployment and public ingress are managed separately.
+tag. Argo CD deploys the chart, including the HTTPS-only route and certificate
+for `https://infra.2pm.io/webhooks/mailpace`.
