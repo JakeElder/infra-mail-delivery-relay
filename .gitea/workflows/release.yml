@@ -28,7 +28,11 @@ jobs:
       # the Dockerfile builds from. Tests use generated keys and no env.
       - name: vet + test
         run: |
-          docker run --rm -v "$PWD":/src -w /src golang:1.27-alpine \
+          docker run --rm \
+            -v "$PWD":/src \
+            -v infra-mail-hooks-go-mod:/go/pkg/mod \
+            -v infra-mail-hooks-go-build:/root/.cache/go-build \
+            -w /src golang:1.27-alpine \
             sh -c "go vet ./... && go test ./..."
       - name: compute next version
         id: ver
