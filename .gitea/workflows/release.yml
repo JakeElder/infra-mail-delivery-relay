@@ -24,16 +24,17 @@ jobs:
         run: |
           git config user.name "ci"
           git config user.email "ci@2pm.io"
-      # The runner host has no Go toolchain; verify inside the same image
-      # the Dockerfile builds from. Tests use generated keys and no env.
+      # The cached tool image supplies the pinned Go and Helm versions.
+      # Tests use generated keys and no env.
       - name: vet + test
         run: |
+          docker build --target tools -t infra-mail-hooks-tools .
           docker run --rm \
             -v "$PWD":/src \
             -v infra-mail-hooks-go-mod:/go/pkg/mod \
             -v infra-mail-hooks-go-build:/root/.cache/go-build \
-            -w /src golang:1.27-alpine \
-            sh -c "apk add --no-cache helm && go vet ./... && go test ./..."
+            -w /src infra-mail-hooks-tools \
+            sh -c "go vet ./... && go test ./..."
       - name: compute next version
         id: ver
         run: |

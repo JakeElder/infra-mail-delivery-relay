@@ -1,6 +1,11 @@
+FROM alpine/helm:4.3.1 AS helm
+
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS tools
+COPY --from=helm /usr/bin/helm /usr/local/bin/helm
+
 # Static build: all dependencies are pure Go, so CGO off yields a binary
 # distroless-static can run. Cross-compiles without QEMU on the amd64 runner.
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+FROM tools AS build
 ARG TARGETOS=linux
 ARG TARGETARCH
 WORKDIR /src
