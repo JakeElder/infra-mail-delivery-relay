@@ -2,7 +2,7 @@ style: github
 template: CHANGELOG.tpl.md
 info:
   title: CHANGELOG
-  repository_url: http://10.10.0.31:3000/infra/infra-mail-hooks
+  repository_url: http://10.10.0.31:3000/infra/infra-mail-delivery-relay
 options:
   tag_filter_pattern: '^v'
   sort: semver
