@@ -33,7 +33,7 @@ jobs:
             -v infra-mail-hooks-go-mod:/go/pkg/mod \
             -v infra-mail-hooks-go-build:/root/.cache/go-build \
             -w /src golang:1.27-alpine \
-            sh -c "go vet ./... && go test ./..."
+            sh -c "apk add --no-cache helm && go vet ./... && go test ./..."
       - name: compute next version
         id: ver
         run: |

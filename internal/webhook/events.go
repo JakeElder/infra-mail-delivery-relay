@@ -8,9 +8,13 @@ import (
 )
 
 var events = struct {
-	mailWebhookReceived logging.EventDefinition[webhookReceivedPayload]
-	mailWebhookIgnored  logging.EventDefinition[webhookIgnoredPayload]
-	mailWebhookRejected logging.EventDefinition[webhookRejectedPayload]
+	mailWebhookReceived   logging.EventDefinition[webhookReceivedPayload]
+	mailWebhookIgnored    logging.EventDefinition[webhookIgnoredPayload]
+	mailWebhookRejected   logging.EventDefinition[webhookRejectedPayload]
+	mailDeliveryForwarded logging.EventDefinition[deliveryPayload]
+	mailDeliveryIgnored   logging.EventDefinition[deliveryPayload]
+	mailDeliveryRejected  logging.EventDefinition[deliveryPayload]
+	mailDeliveryFailed    logging.EventDefinition[deliveryPayload]
 }{
 	mailWebhookReceived: logging.EventDefinition[webhookReceivedPayload]{
 		Name:    "mail.webhook.received",
@@ -26,6 +30,18 @@ var events = struct {
 		Name:    "mail.webhook.rejected",
 		Level:   slog.LevelWarn,
 		Message: "mail webhook rejected",
+	},
+	mailDeliveryForwarded: logging.EventDefinition[deliveryPayload]{
+		Name: "mail.delivery.forwarded", Level: slog.LevelInfo, Message: "mail delivery forwarded",
+	},
+	mailDeliveryIgnored: logging.EventDefinition[deliveryPayload]{
+		Name: "mail.delivery.ignored", Level: slog.LevelInfo, Message: "mail delivery ignored",
+	},
+	mailDeliveryRejected: logging.EventDefinition[deliveryPayload]{
+		Name: "mail.delivery.rejected", Level: slog.LevelWarn, Message: "mail delivery rejected",
+	},
+	mailDeliveryFailed: logging.EventDefinition[deliveryPayload]{
+		Name: "mail.delivery.failed", Level: slog.LevelError, Message: "mail delivery failed",
 	},
 }
 
@@ -74,4 +90,37 @@ func (p webhookRejectedPayload) Attrs() []slog.Attr {
 		slog.String("esp", p.esp),
 		slog.String("reason", p.reason),
 	}
+}
+
+type deliveryPayload struct {
+	consumer string
+	kind     EmailKind
+	tag      string
+	reason   string
+	cause    string
+	attempts int
+	status   int
+}
+
+func (p deliveryPayload) Attrs() []slog.Attr {
+	attrs := []slog.Attr{slog.String("kind", string(p.kind))}
+	if p.consumer != "" {
+		attrs = append(attrs, slog.String("consumer", p.consumer))
+	}
+	if p.tag != "" {
+		attrs = append(attrs, slog.String("tag", p.tag))
+	}
+	if p.reason != "" {
+		attrs = append(attrs, slog.String("reason", p.reason))
+	}
+	if p.cause != "" {
+		attrs = append(attrs, slog.String("cause", p.cause))
+	}
+	if p.attempts > 0 {
+		attrs = append(attrs, slog.Int("attempts", p.attempts))
+	}
+	if p.status > 0 {
+		attrs = append(attrs, slog.Int("status", p.status))
+	}
+	return attrs
 }

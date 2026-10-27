@@ -17,7 +17,8 @@ func TestEvaluateEnvDefaultsAndMasking(t *testing.T) {
 		t.Fatalf("unexpected errors: %v", report.Errors)
 	}
 	if settings.OTELEnabled || settings.OTELServiceName != "infra-mail-hooks" ||
-		settings.Port != 8080 || settings.LogLevel != slog.LevelInfo {
+		settings.Port != 8080 || settings.LogLevel != slog.LevelInfo ||
+		settings.BrokerConfigPath != "/etc/infra-mail-hooks/consumers.json" {
 		t.Fatalf("unexpected defaults: %+v", settings)
 	}
 	if len(settings.MailPacePublicKey) != ed25519.PublicKeySize {
@@ -38,7 +39,7 @@ func TestEvaluateEnvReportsAllFailuresAndDefaults(t *testing.T) {
 		"LOG_LEVEL":           "verbose",
 	}))
 	if report.OK() || len(report.Errors) != 4 {
-		t.Fatalf("expected four errors including missing OTLP endpoint: %v", report.Errors)
+		t.Fatalf("expected four errors including the missing OTLP endpoint: %v", report.Errors)
 	}
 	byKey := make(map[string]config.EnvReportRow)
 	for _, row := range report.Rows {

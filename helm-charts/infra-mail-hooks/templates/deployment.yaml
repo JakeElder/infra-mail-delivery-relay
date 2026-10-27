@@ -15,6 +15,8 @@ spec:
     metadata:
       labels:
         app: {{ .Chart.Name }}-depl
+      annotations:
+        checksum/consumers: {{ toJson .Values.consumers | sha256sum }}
     spec:
       automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
@@ -41,6 +43,11 @@ spec:
           {{- with .Values.resources }}
           resources: {{- toYaml . | nindent 12 }}
           {{- end }}
+          volumeMounts:
+            - name: consumers
+              mountPath: /etc/infra-mail-hooks/consumers.json
+              subPath: consumers.json
+              readOnly: true
           ports:
             - containerPort: 8080
           readinessProbe:
@@ -54,3 +61,7 @@ spec:
               port: 8080
             initialDelaySeconds: 2
             periodSeconds: 10
+      volumes:
+        - name: consumers
+          configMap:
+            name: {{ .Chart.Name }}-consumers

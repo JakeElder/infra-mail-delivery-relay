@@ -18,7 +18,7 @@ import (
 
 const maxWebhookBody = 2 * 1024 * 1024
 
-func NewServer(provider Provider, logger *slog.Logger) http.Handler {
+func NewServer(provider Provider, broker Broker, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", health)
 	mux.HandleFunc("GET /readyz", health)
@@ -58,6 +58,24 @@ func NewServer(provider Provider, logger *slog.Logger) http.Handler {
 			logging.Emit(r.Context(), logger, events.mailWebhookReceived, webhookReceivedPayload{
 				esp: "mailpace", kind: event.Kind, messageID: event.MessageID, tag: tag, at: event.At,
 			})
+			result := broker.Forward(r.Context(), event)
+			payload := deliveryPayload{
+				consumer: result.Consumer, kind: event.Kind, tag: tag,
+				reason: result.Reason, cause: result.Cause,
+				attempts: result.Attempts, status: result.Status,
+			}
+			switch result.Outcome {
+			case BrokerForwarded:
+				logging.Emit(r.Context(), logger, events.mailDeliveryForwarded, payload)
+			case BrokerIgnored:
+				logging.Emit(r.Context(), logger, events.mailDeliveryIgnored, payload)
+			case BrokerRejected:
+				logging.Emit(r.Context(), logger, events.mailDeliveryRejected, payload)
+			default:
+				logging.Emit(r.Context(), logger, events.mailDeliveryFailed, payload)
+				http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+				return
+			}
 			w.WriteHeader(http.StatusNoContent)
 		})),
 	)

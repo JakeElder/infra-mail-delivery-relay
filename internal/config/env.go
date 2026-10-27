@@ -17,6 +17,7 @@ type Lookup func(string) (string, bool)
 
 type Config struct {
 	MailPacePublicKey    ed25519.PublicKey
+	BrokerConfigPath     string
 	OTELEnabled          bool
 	OTELServiceName      string
 	OTELExporterEndpoint string
@@ -94,6 +95,7 @@ func parsePublicKey(value string) (any, error) {
 
 var envSpecs = []envSpec{
 	{key: "MAILPACE_PUBLIC_KEY", required: true, mask: maskToken, parse: parsePublicKey},
+	{key: "BROKER_CONFIG_PATH", defaultValue: "/etc/infra-mail-hooks/consumers.json", hasDefault: true, parse: parseString},
 	{key: "OTEL_ENABLED", defaultValue: "false", hasDefault: true, parse: parseBool},
 	{key: "OTEL_SERVICE_NAME", defaultValue: "infra-mail-hooks", hasDefault: true, parse: parseString},
 	{key: "OTEL_EXPORTER_OTLP_ENDPOINT", required: true, parse: parseEndpoint},
@@ -164,6 +166,7 @@ func Evaluate(lookup Lookup) (Config, EnvReport) {
 	}
 	return Config{
 		MailPacePublicKey:    values["MAILPACE_PUBLIC_KEY"].(ed25519.PublicKey),
+		BrokerConfigPath:     values["BROKER_CONFIG_PATH"].(string),
 		OTELEnabled:          values["OTEL_ENABLED"].(bool),
 		OTELServiceName:      values["OTEL_SERVICE_NAME"].(string),
 		OTELExporterEndpoint: values["OTEL_EXPORTER_OTLP_ENDPOINT"].(string),

@@ -8,9 +8,13 @@ imagePullSecrets:
 secretEnv:
   - name: MAILPACE_PUBLIC_KEY
     secret: mail-hooks-env
+  - name: 2PM_WEB_BEARER_AUTH_TOKEN
+    secret: mail-hooks-env
 
 # Non-secret config; only secret-bearing values go in the *-env secrets.
 env:
+  - name: BROKER_CONFIG_PATH
+    value: "/etc/infra-mail-hooks/consumers.json"
   - name: TZ
     value: "Asia/Bangkok"
   - name: NODE_ENV
@@ -19,6 +23,11 @@ env:
     value: "true"
   - name: OTEL_EXPORTER_OTLP_ENDPOINT
     value: "http://10.10.0.141:4318"
+
+consumers:
+  - id: "2pm-web"
+    route: "http://x-2pm-web.2pm-web.svc.cluster.local:8081/api/email-events"
+    tokenEnv: "2PM_WEB_BEARER_AUTH_TOKEN"
 
 replicas: 1
 
