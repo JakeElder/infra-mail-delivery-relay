@@ -296,7 +296,7 @@ func TestForwardPropagatesTraceparentFromClientSpan(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
-	ctx, parent := provider.Tracer("test").Start(context.Background(), "webhooks.receive")
+	ctx, parent := provider.Tracer("test").Start(context.Background(), "POST /webhooks/mailpace")
 	result := broker.New(immediateDeps(server.URL)).Forward(ctx, event(webhook.EmailDelivered))
 	parent.End()
 	if result.Outcome != webhook.BrokerForwarded {

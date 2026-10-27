@@ -162,8 +162,8 @@ Named webhook events are `mail.webhook.received`, `mail.webhook.ignored`, and
 `mail.delivery.ignored`, `mail.delivery.rejected`, and `mail.delivery.failed`.
 Logs carry opaque handles only, never recipients, content, credentials, or
 unrelated tags. OTLP logs ship to the `apps` stream with trace correlation;
-webhook traces are named `webhooks.receive` and downstream attempts are CLIENT
-spans named `mail.delivery.forward`.
+webhook root spans are named `POST /webhooks/mailpace` and downstream attempts
+are CLIENT spans named `mail.delivery.forward`.
 
 ## Development
 

@@ -19,6 +19,12 @@ import (
 	"infra-mail-hooks/internal/mailpace"
 	"infra-mail-hooks/internal/webhook"
 	"infra-mail-hooks/tests/testutil"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type brokerFunc func(context.Context, webhook.EmailEvent) webhook.BrokerResult
@@ -227,6 +233,38 @@ func TestWebhookBoundsBodySize(t *testing.T) {
 	handler.ServeHTTP(response, testutil.SignedWebhookRequest(t, privateKey, body))
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("response = %d, want 400", response.Code)
+	}
+}
+
+func TestWebhookRootSpanUsesHTTPRoute(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	oldProvider := otel.GetTracerProvider()
+	otel.SetTracerProvider(provider)
+	defer func() {
+		otel.SetTracerProvider(oldProvider)
+		_ = provider.Shutdown(context.Background())
+	}()
+	handler, privateKey, _ := newTestServer(t)
+	body := testutil.MailPaceBody(t, "email.queued")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, testutil.SignedWebhookRequest(t, privateKey, body))
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("response = %d", response.Code)
+	}
+	spans := exporter.GetSpans()
+	if len(spans) != 1 || spans[0].Name != "POST /webhooks/mailpace" ||
+		spans[0].SpanKind != trace.SpanKindServer {
+		t.Fatalf("unexpected spans: %+v", spans)
+	}
+	attributes := make(map[attribute.Key]attribute.Value)
+	for _, item := range spans[0].Attributes {
+		attributes[item.Key] = item.Value
+	}
+	if attributes["http.request.method"].AsString() != http.MethodPost ||
+		attributes["http.route"].AsString() != "/webhooks/mailpace" ||
+		attributes["http.response.status_code"].AsInt64() != http.StatusNoContent {
+		t.Fatalf("unexpected HTTP attributes: %+v", attributes)
 	}
 }
 

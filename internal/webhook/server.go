@@ -117,10 +117,11 @@ func webhookTrace(next http.Handler) http.Handler {
 		)
 		ctx, span := otel.Tracer("infra-mail-hooks").Start(
 			ctx,
-			"webhooks.receive",
+			r.Method+" "+r.URL.Path,
 			trace.WithSpanKind(trace.SpanKindServer),
 			trace.WithAttributes(
 				attribute.String("http.request.method", r.Method),
+				attribute.String("http.route", r.URL.Path),
 				attribute.String("url.path", r.URL.Path),
 				attribute.String("mail.esp", "mailpace"),
 			),

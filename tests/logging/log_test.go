@@ -92,7 +92,7 @@ func TestTraceFieldsPrecedeEventFields(t *testing.T) {
 	logger := logging.New(&output, slog.LevelInfo, false, nil)
 	provider := sdktrace.NewTracerProvider()
 	defer func() { _ = provider.Shutdown(context.Background()) }()
-	ctx, span := provider.Tracer("test").Start(context.Background(), "webhooks.receive")
+	ctx, span := provider.Tracer("test").Start(context.Background(), "POST /webhooks/mailpace")
 	defer span.End()
 	logging.Emit(ctx, logger, testEvent, testPayload{})
 	logs := output.String()
@@ -136,7 +136,7 @@ func TestOTLPLogCorrelationAndSeverity(t *testing.T) {
 	logger := logging.New(&bytes.Buffer{}, slog.LevelInfo, false, provider)
 	traces := sdktrace.NewTracerProvider()
 	defer func() { _ = traces.Shutdown(context.Background()) }()
-	ctx, span := traces.Tracer("test").Start(context.Background(), "webhooks.receive")
+	ctx, span := traces.Tracer("test").Start(context.Background(), "POST /webhooks/mailpace")
 	defer span.End()
 	logging.Emit(ctx, logger, testEvent, testPayload{tag: testutil.CorrelationTag})
 	if len(capture.records) != 1 {
