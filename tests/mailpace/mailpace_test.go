@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"infra-mail-hooks/internal/mailpace"
-	"infra-mail-hooks/internal/webhook"
-	"infra-mail-hooks/tests/testutil"
+	"infra-mail-delivery-relay/internal/mailpace"
+	"infra-mail-delivery-relay/internal/webhook"
+	"infra-mail-delivery-relay/tests/testutil"
 )
 
 func TestNormalizeSupportedEvents(t *testing.T) {

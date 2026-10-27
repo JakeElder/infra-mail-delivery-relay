@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"infra-mail-hooks/internal/logging"
+	"infra-mail-delivery-relay/internal/logging"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -60,7 +60,7 @@ func NewServer(provider Provider, broker Broker, logger *slog.Logger) http.Handl
 			})
 			result := broker.Forward(r.Context(), event)
 			payload := deliveryPayload{
-				consumer: result.Consumer, kind: event.Kind, tag: tag,
+				target: result.Target, kind: event.Kind, tag: tag,
 				reason: result.Reason, cause: result.Cause,
 				attempts: result.Attempts, status: result.Status,
 			}
@@ -115,7 +115,7 @@ func webhookTrace(next http.Handler) http.Handler {
 		ctx := otel.GetTextMapPropagator().Extract(
 			r.Context(), propagation.HeaderCarrier(r.Header),
 		)
-		ctx, span := otel.Tracer("infra-mail-hooks").Start(
+		ctx, span := otel.Tracer("infra-mail-delivery-relay").Start(
 			ctx,
 			r.Method+" "+r.URL.Path,
 			trace.WithSpanKind(trace.SpanKindServer),

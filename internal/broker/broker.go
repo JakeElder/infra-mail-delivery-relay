@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"time"
 
-	"infra-mail-hooks/internal/config"
-	"infra-mail-hooks/internal/webhook"
+	"infra-mail-delivery-relay/internal/config"
+	"infra-mail-delivery-relay/internal/webhook"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -36,24 +36,20 @@ type HTTPClient interface {
 type SleepFunc func(ctx context.Context, delay time.Duration) error
 
 type Deps struct {
-	Consumers []config.Consumer
-	Client    HTTPClient
-	Sleep     SleepFunc
-	Jitter    func() float64
+	Target config.Target
+	Client HTTPClient
+	Sleep  SleepFunc
+	Jitter func() float64
 }
 
 type Broker struct {
-	consumers map[string]config.Consumer
-	client    HTTPClient
-	sleep     SleepFunc
-	jitter    func() float64
+	target config.Target
+	client HTTPClient
+	sleep  SleepFunc
+	jitter func() float64
 }
 
 func New(deps Deps) *Broker {
-	consumers := make(map[string]config.Consumer, len(deps.Consumers))
-	for _, consumer := range deps.Consumers {
-		consumers[consumer.ID] = consumer
-	}
 	if deps.Client == nil {
 		deps.Client = &http.Client{
 			Timeout: requestTimeout,
@@ -69,7 +65,7 @@ func New(deps Deps) *Broker {
 		deps.Jitter = rand.Float64
 	}
 	return &Broker{
-		consumers: consumers, client: deps.Client,
+		target: deps.Target, client: deps.Client,
 		sleep: deps.Sleep, jitter: deps.Jitter,
 	}
 }
@@ -93,9 +89,8 @@ func (b *Broker) Forward(ctx context.Context, event webhook.EmailEvent) webhook.
 	if event.Tag == nil {
 		return webhook.BrokerResult{Outcome: webhook.BrokerIgnored, Reason: "missing_tag"}
 	}
-	consumer, ok := b.consumers[event.Tag.Origin]
-	if !ok {
-		return webhook.BrokerResult{Outcome: webhook.BrokerIgnored, Reason: "unknown_origin"}
+	if event.Tag.Origin != b.target.Origin {
+		return webhook.BrokerResult{Outcome: webhook.BrokerIgnored, Reason: "origin_mismatch"}
 	}
 
 	body, err := json.Marshal(deliveryRequest{
@@ -103,14 +98,14 @@ func (b *Broker) Forward(ctx context.Context, event webhook.EmailEvent) webhook.
 	})
 	if err != nil {
 		return webhook.BrokerResult{
-			Consumer: consumer.ID, Outcome: webhook.BrokerFailed, Cause: "encode_error",
+			Target: b.target.Origin, Outcome: webhook.BrokerFailed, Cause: "encode_error",
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, overallTimeout)
 	defer cancel()
 
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		result := b.forwardAttempt(ctx, consumer, event.Kind, body, attempt)
+		result := b.forwardAttempt(ctx, b.target, event.Kind, body, attempt)
 		if result.Outcome != webhook.BrokerFailed || !retryable(result) || attempt == maxAttempts {
 			return result
 		}
@@ -130,18 +125,18 @@ func (b *Broker) Forward(ctx context.Context, event webhook.EmailEvent) webhook.
 
 func (b *Broker) forwardAttempt(
 	ctx context.Context,
-	consumer config.Consumer,
+	target config.Target,
 	kind webhook.EmailKind,
 	body []byte,
 	attempt int,
 ) webhook.BrokerResult {
-	route, _ := url.Parse(consumer.Route)
-	ctx, span := otel.Tracer("infra-mail-hooks").Start(
+	route, _ := url.Parse(target.URL)
+	ctx, span := otel.Tracer("infra-mail-delivery-relay").Start(
 		ctx,
 		"mail.delivery.forward",
 		trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(
-			attribute.String("mail.consumer", consumer.ID),
+			attribute.String("mail.target", target.Origin),
 			attribute.String("mail.event.kind", string(kind)),
 			attribute.Int("mail.delivery.attempt", attempt),
 			attribute.String("http.request.method", http.MethodPost),
@@ -150,9 +145,9 @@ func (b *Broker) forwardAttempt(
 		),
 	)
 	defer span.End()
-	result := webhook.BrokerResult{Consumer: consumer.ID, Attempts: attempt}
+	result := webhook.BrokerResult{Target: target.Origin, Attempts: attempt}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, consumer.Route, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.URL, bytes.NewReader(body))
 	if err != nil {
 		result.Outcome = webhook.BrokerFailed
 		result.Cause = "request_error"
@@ -160,7 +155,7 @@ func (b *Broker) forwardAttempt(
 		return result
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+consumer.Token)
+	req.Header.Set("Authorization", "Bearer "+target.Token)
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
 
 	response, err := b.client.Do(req)

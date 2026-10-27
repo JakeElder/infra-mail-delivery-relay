@@ -13,12 +13,12 @@ import (
 	"strings"
 	"testing"
 
-	"infra-mail-hooks/internal/broker"
-	"infra-mail-hooks/internal/config"
-	"infra-mail-hooks/internal/logging"
-	"infra-mail-hooks/internal/mailpace"
-	"infra-mail-hooks/internal/webhook"
-	"infra-mail-hooks/tests/testutil"
+	"infra-mail-delivery-relay/internal/broker"
+	"infra-mail-delivery-relay/internal/config"
+	"infra-mail-delivery-relay/internal/logging"
+	"infra-mail-delivery-relay/internal/mailpace"
+	"infra-mail-delivery-relay/internal/webhook"
+	"infra-mail-delivery-relay/tests/testutil"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -111,7 +111,7 @@ func TestWebhookBrokerOutcomeContract(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			handler, privateKey, output := newTestServerWithBroker(t, brokerFunc(func(context.Context, webhook.EmailEvent) webhook.BrokerResult {
 				return webhook.BrokerResult{
-					Consumer: "2pm-web", Outcome: test.outcome,
+					Target: "2pm-web", Outcome: test.outcome,
 					Reason: "unknown_tag", Cause: "http_status", Attempts: 1, Status: 404,
 				}
 			}))
@@ -124,7 +124,7 @@ func TestWebhookBrokerOutcomeContract(t *testing.T) {
 			logs := output.String()
 			for _, want := range []string{
 				`event.name: "` + test.event + `"`,
-				`consumer: "2pm-web"`, `kind: "delivered"`,
+				`target: "2pm-web"`, `kind: "delivered"`,
 				`tag: "` + testutil.CorrelationTag + `"`, "attempts: 1", "status: 404",
 			} {
 				if !strings.Contains(logs, want) {
@@ -139,7 +139,7 @@ func TestSignedWebhookForwardsThroughRealBroker(t *testing.T) {
 	var forwarded map[string]string
 	downstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-token" {
-			t.Errorf("missing consumer bearer token")
+			t.Errorf("missing target bearer token")
 		}
 		if err := json.NewDecoder(r.Body).Decode(&forwarded); err != nil {
 			t.Error(err)
@@ -147,9 +147,9 @@ func TestSignedWebhookForwardsThroughRealBroker(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer downstream.Close()
-	deliveryBroker := broker.New(broker.Deps{Consumers: []config.Consumer{{
-		ID: "2pm-web", Route: downstream.URL + "/api/email-events", Token: "test-token",
-	}}})
+	deliveryBroker := broker.New(broker.Deps{Target: config.Target{
+		Origin: "2pm-web", URL: downstream.URL + "/api/email-events", Token: "test-token",
+	}})
 	handler, privateKey, _ := newTestServerWithBroker(t, deliveryBroker)
 	body := testutil.MailPaceBody(t, "email.delivered")
 	response := httptest.NewRecorder()

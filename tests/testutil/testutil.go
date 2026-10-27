@@ -30,6 +30,9 @@ func PublicKey() ed25519.PublicKey {
 func ValidEnv() map[string]string {
 	return map[string]string{
 		"MAILPACE_PUBLIC_KEY":         base64.StdEncoding.EncodeToString(PublicKey()),
+		"ACCEPT_ORIGIN":               "2pm-web",
+		"TARGET_URL":                  "http://x-2pm-web:8081/api/email-events",
+		"TARGET_BEARER_AUTH_TOKEN":    "test-token",
 		"OTEL_EXPORTER_OTLP_ENDPOINT": "http://10.10.0.141:4318",
 	}
 }

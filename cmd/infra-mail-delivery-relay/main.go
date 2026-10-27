@@ -10,12 +10,12 @@ import (
 	"syscall"
 	"time"
 
-	"infra-mail-hooks/internal/broker"
-	"infra-mail-hooks/internal/config"
-	"infra-mail-hooks/internal/logging"
-	"infra-mail-hooks/internal/mailpace"
-	"infra-mail-hooks/internal/telemetry"
-	"infra-mail-hooks/internal/webhook"
+	"infra-mail-delivery-relay/internal/broker"
+	"infra-mail-delivery-relay/internal/config"
+	"infra-mail-delivery-relay/internal/logging"
+	"infra-mail-delivery-relay/internal/mailpace"
+	"infra-mail-delivery-relay/internal/telemetry"
+	"infra-mail-delivery-relay/internal/webhook"
 )
 
 func main() {
@@ -32,11 +32,6 @@ func run(args []string) int {
 		_, _ = fmt.Fprint(os.Stderr, config.RenderEnvReport(report, config.IsTerminal(os.Stderr)))
 		return 1
 	}
-	consumers, err := config.LoadConsumers(settings.BrokerConfigPath, lookup)
-	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "consumer configuration failed: %v\n", err)
-		return 1
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	logger, telemetryProviders, err := telemetry.Setup(ctx, settings, os.Stdout)
@@ -50,7 +45,7 @@ func run(args []string) int {
 	logger.Info("starting", "port", settings.Port, "env", logging.EnvReportValue(report))
 
 	provider := mailpace.New(settings.MailPacePublicKey)
-	deliveryBroker := broker.New(broker.Deps{Consumers: consumers})
+	deliveryBroker := broker.New(broker.Deps{Target: settings.Target})
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", settings.Port),
 		Handler:           webhook.NewServer(provider, deliveryBroker, logger),
@@ -63,7 +58,7 @@ func run(args []string) int {
 	go func() {
 		serveErrors <- server.ListenAndServe()
 	}()
-	logger.Info("infra-mail-hooks up", "port", settings.Port)
+	logger.Info("infra-mail-delivery-relay up", "port", settings.Port)
 
 	exitCode := 0
 	select {

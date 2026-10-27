@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"time"
 
-	"infra-mail-hooks/internal/logging"
+	"infra-mail-delivery-relay/internal/logging"
 )
 
 var events = struct {
@@ -93,7 +93,7 @@ func (p webhookRejectedPayload) Attrs() []slog.Attr {
 }
 
 type deliveryPayload struct {
-	consumer string
+	target   string
 	kind     EmailKind
 	tag      string
 	reason   string
@@ -104,8 +104,8 @@ type deliveryPayload struct {
 
 func (p deliveryPayload) Attrs() []slog.Attr {
 	attrs := []slog.Attr{slog.String("kind", string(p.kind))}
-	if p.consumer != "" {
-		attrs = append(attrs, slog.String("consumer", p.consumer))
+	if p.target != "" {
+		attrs = append(attrs, slog.String("target", p.target))
 	}
 	if p.tag != "" {
 		attrs = append(attrs, slog.String("tag", p.tag))

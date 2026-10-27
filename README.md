@@ -1,8 +1,8 @@
-# infra-mail-hooks
+# infra-mail-delivery-relay
 
-MailPace webhook ingress and delivery broker. It verifies signatures,
-normalizes payloads, and routes terminal events to configured consumers. It
-does not decode recipients or change suppression state.
+MailPace webhook ingress and delivery relay. Each instance verifies
+signatures, normalizes payloads, and forwards terminal events for one origin
+to one target. It does not decode recipients or change suppression state.
 
 ## Accepted hooks
 
@@ -71,35 +71,19 @@ and a non-empty `message_id`. The service selects the first valid
 `origin:kind:id` tag and logs it as the correlation handle. Events without a
 matching tag are still accepted, but omit `tag` from their logs.
 
-## Brokerage
+## Relay contract
 
-The correlation tag's origin selects a consumer. `delivered` maps to `sent`;
-`bounced` and `spam` map to `failed`. `queued` and `deferred`, events without a
-tag, and unknown origins are accepted without forwarding.
+The correlation tag's origin must match `ACCEPT_ORIGIN`. `delivered` maps to
+`sent`; `bounced` and `spam` map to `failed`. `queued` and `deferred`, events
+without a tag, and events for other origins are accepted without forwarding.
 
-Consumers receive `{tag,event,at}` with their configured bearer token and the
-current trace context. Downstream 204 acknowledges both applied and stale
-events. Unknown-tag 404 is logged and acknowledged without retry. Transport
-failures, 429, and 5xx receive up to three attempts with bounded backoff;
-other delivery failures return 503 so provider redelivery remains possible.
+The target receives `{tag,event,at}` with the configured bearer token and the
+current trace context. A 204 acknowledges both applied and stale events.
+Unknown-tag 404 is logged and acknowledged without retry. Transport failures,
+429, and 5xx receive up to three attempts with bounded backoff; other delivery
+failures return 503 so provider redelivery remains possible.
 
-The chart declares consumers in `values.yaml`:
-
-```yaml
-consumers:
-  - id: "2pm-web"
-    route: "http://x-2pm-web.2pm-web.svc.cluster.local:8081/api/email-events"
-    tokenEnv: "2PM_WEB_BEARER_AUTH_TOKEN"
-```
-
-Helm renders this list as JSON in a mounted ConfigMap. Go loads it once at
-startup using `encoding/json`, with unknown fields rejected. The consumer ID
-matches the tag origin. `tokenEnv` names an environment variable; token values
-stay in `mail-hooks-env`, never in the ConfigMap. A deployment checksum
-restarts pods when consumer routing changes. Tokens are resolved only at
-startup, so token rotation requires a rollout of both sender and receiver.
-
-Bounced and spam events update consumer delivery state only. Suppression is a
+Bounced and spam events update target delivery state only. Suppression is a
 separate producer contract because recipient data is deliberately discarded.
 
 ## Curl examples
@@ -142,23 +126,27 @@ HTTP/1.1 204 No Content
 Required:
 
 - `MAILPACE_PUBLIC_KEY`: base64 Ed25519 public key.
+- `ACCEPT_ORIGIN`: the correlation-tag origin accepted by this instance.
+- `TARGET_URL`: absolute HTTP or HTTPS delivery endpoint, without credentials.
+- `TARGET_BEARER_AUTH_TOKEN`: bearer token sent to the target.
 - `OTEL_EXPORTER_OTLP_ENDPOINT`: for example `http://10.10.0.141:4318`.
-- Every consumer `tokenEnv`: for example `2PM_WEB_BEARER_AUTH_TOKEN`.
 
-Defaults: `BROKER_CONFIG_PATH=/etc/infra-mail-hooks/consumers.json`,
-`OTEL_ENABLED=false`, `OTEL_SERVICE_NAME=infra-mail-hooks`, `PORT=8080`, and
-`LOG_LEVEL=info`. `NODE_ENV=production` marks production
-telemetry. The chart injects the public key from `mail-hooks-env`.
+The MailPace public key is non-secret configuration. Only the target bearer
+token requires secret storage and masked environment reporting.
+
+Defaults: `OTEL_ENABLED=false`,
+`OTEL_SERVICE_NAME=infra-mail-delivery-relay`, `PORT=8080`, and
+`LOG_LEVEL=info`. `NODE_ENV=production` marks production telemetry.
 
 Inspect masked configuration with:
 
 ```sh
-go run ./cmd/infra-mail-hooks check-env
-go run ./cmd/infra-mail-hooks check-env --strict
+go run ./cmd/infra-mail-delivery-relay check-env
+go run ./cmd/infra-mail-delivery-relay check-env --strict
 ```
 
 Named webhook events are `mail.webhook.received`, `mail.webhook.ignored`, and
-`mail.webhook.rejected`. Broker outcomes use `mail.delivery.forwarded`,
+`mail.webhook.rejected`. Delivery outcomes use `mail.delivery.forwarded`,
 `mail.delivery.ignored`, `mail.delivery.rejected`, and `mail.delivery.failed`.
 Logs carry opaque handles only, never recipients, content, credentials, or
 unrelated tags. OTLP logs ship to the `apps` stream with trace correlation;
@@ -173,8 +161,9 @@ go test -race ./...
 go vet ./...
 ```
 
-The command is in `cmd/infra-mail-hooks`, implementation packages are in
-`internal`, and mirrored external tests are in `tests`. The Gitea workflow
-runs tests, versions with svu, pushes the image, and bumps the chart's image
-tag. Argo CD deploys the chart, including the HTTPS-only route and certificate
-for `https://infra.2pm.io/webhooks/mailpace`.
+The command is in `cmd/infra-mail-delivery-relay`, implementation packages are
+in `internal`, and mirrored external tests are in `tests`. The Gitea workflow
+runs tests, versions with svu, updates the changelog, tags the source, and
+pushes the image. It does not deploy. A consuming application's chart owns
+the instance configuration and image tag; Argo CD applies that chart,
+including its public webhook route.

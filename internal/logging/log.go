@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"infra-mail-hooks/internal/config"
+	"infra-mail-delivery-relay/internal/config"
 
 	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/otel/sdk/log"
@@ -50,7 +50,7 @@ func New(
 	handlers := []slog.Handler{NewPrettyHandler(writer, level, color)}
 	if provider != nil {
 		handlers = append(handlers, otelslog.NewHandler(
-			"infra-mail-hooks",
+			"infra-mail-delivery-relay",
 			otelslog.WithLoggerProvider(provider),
 		))
 	}

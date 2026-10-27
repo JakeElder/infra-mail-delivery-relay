@@ -7,27 +7,39 @@ import (
 	"strings"
 	"testing"
 
-	"infra-mail-hooks/internal/config"
-	"infra-mail-hooks/tests/testutil"
+	"infra-mail-delivery-relay/internal/config"
+	"infra-mail-delivery-relay/tests/testutil"
 )
 
-func TestEvaluateEnvDefaultsAndMasking(t *testing.T) {
+func TestEvaluateEnvDefaultsAndReporting(t *testing.T) {
 	settings, report := config.Evaluate(testutil.Lookup(testutil.ValidEnv()))
 	if !report.OK() {
 		t.Fatalf("unexpected errors: %v", report.Errors)
 	}
-	if settings.OTELEnabled || settings.OTELServiceName != "infra-mail-hooks" ||
-		settings.Port != 8080 || settings.LogLevel != slog.LevelInfo ||
-		settings.BrokerConfigPath != "/etc/infra-mail-hooks/consumers.json" {
+	if settings.OTELEnabled || settings.OTELServiceName != "infra-mail-delivery-relay" ||
+		settings.Port != 8080 || settings.LogLevel != slog.LevelInfo {
 		t.Fatalf("unexpected defaults: %+v", settings)
+	}
+	if settings.Target.Origin != "2pm-web" ||
+		settings.Target.URL != "http://x-2pm-web:8081/api/email-events" ||
+		settings.Target.Token != "test-token" {
+		t.Fatalf("unexpected target: %+v", settings.Target)
 	}
 	if len(settings.MailPacePublicKey) != ed25519.PublicKeySize {
 		t.Fatal("public key was not decoded")
 	}
-	if got := report.Rows[0].Display; got != "[set, 44 chars]" {
-		t.Fatalf("public key was not masked: %q", got)
+	if got := report.Rows[0].Display; got != testutil.ValidEnv()["MAILPACE_PUBLIC_KEY"] {
+		t.Fatalf("public key was not reported as plain configuration: %q", got)
 	}
-	if report.Rows[1].Source != config.SourceDefault || report.Rows[2].Source != config.SourceDefault {
+	byKey := make(map[string]config.EnvReportRow)
+	for _, row := range report.Rows {
+		byKey[row.Key] = row
+	}
+	if byKey["TARGET_BEARER_AUTH_TOKEN"].Display != "[set, 10 chars]" {
+		t.Fatalf("target token was not masked: %+v", byKey["TARGET_BEARER_AUTH_TOKEN"])
+	}
+	if byKey["OTEL_ENABLED"].Source != config.SourceDefault ||
+		byKey["OTEL_SERVICE_NAME"].Source != config.SourceDefault {
 		t.Fatal("default sources were not reported")
 	}
 }
@@ -38,21 +50,30 @@ func TestEvaluateEnvReportsAllFailuresAndDefaults(t *testing.T) {
 		"PORT":                "70000",
 		"LOG_LEVEL":           "verbose",
 	}))
-	if report.OK() || len(report.Errors) != 4 {
-		t.Fatalf("expected four errors including the missing OTLP endpoint: %v", report.Errors)
+	if report.OK() || len(report.Errors) != 7 {
+		t.Fatalf("expected seven errors including missing target configuration: %v", report.Errors)
 	}
 	byKey := make(map[string]config.EnvReportRow)
 	for _, row := range report.Rows {
 		byKey[row.Key] = row
 	}
-	if byKey["MAILPACE_PUBLIC_KEY"].Display != "[set, 10 chars]" {
-		t.Fatalf("invalid secret was not masked: %+v", byKey["MAILPACE_PUBLIC_KEY"])
+	if byKey["MAILPACE_PUBLIC_KEY"].Display != "not-base64" {
+		t.Fatalf("invalid public key was not reported: %+v", byKey["MAILPACE_PUBLIC_KEY"])
 	}
 	if byKey["OTEL_EXPORTER_OTLP_ENDPOINT"].Source != config.SourceMissing {
 		t.Fatal("missing required value was not marked missing")
 	}
-	if byKey["OTEL_SERVICE_NAME"].Display != "infra-mail-hooks" {
+	if byKey["OTEL_SERVICE_NAME"].Display != "infra-mail-delivery-relay" {
 		t.Fatal("defaults did not materialize alongside validation errors")
+	}
+}
+
+func TestEvaluateEnvRejectsCredentialedTargetURL(t *testing.T) {
+	values := testutil.ValidEnv()
+	values["TARGET_URL"] = "https://token@example.com/events"
+	_, report := config.Evaluate(testutil.Lookup(values))
+	if len(report.Errors) != 1 || !strings.Contains(report.Errors[0], "must not contain credentials") {
+		t.Fatalf("expected credentialed target error: %v", report.Errors)
 	}
 }
 
@@ -83,8 +104,8 @@ func TestRunCheckEnvStrictAndCI(t *testing.T) {
 			if got := config.RunCheckEnv(test.args, testutil.Lookup(test.env), &output); got != test.want {
 				t.Fatalf("exit = %d, want %d", got, test.want)
 			}
-			if strings.Contains(output.String(), testutil.ValidEnv()["MAILPACE_PUBLIC_KEY"]) {
-				t.Fatal("check-env printed a secret")
+			if strings.Contains(output.String(), testutil.ValidEnv()["TARGET_BEARER_AUTH_TOKEN"]) {
+				t.Fatal("check-env printed the target token")
 			}
 		})
 	}
@@ -96,7 +117,7 @@ func TestRenderEnvReportMatchesContract(t *testing.T) {
 	if !strings.Contains(output, "MAILPACE_PUBLIC_KEY          missing  (not set)\n") {
 		t.Fatalf("unexpected report alignment:\n%s", output)
 	}
-	if !strings.Contains(output, "OTEL_SERVICE_NAME            default  infra-mail-hooks\n") {
+	if !strings.Contains(output, "OTEL_SERVICE_NAME            default  infra-mail-delivery-relay\n") {
 		t.Fatalf("unexpected default row:\n%s", output)
 	}
 }

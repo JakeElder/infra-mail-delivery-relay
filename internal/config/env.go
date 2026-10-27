@@ -15,9 +15,15 @@ import (
 
 type Lookup func(string) (string, bool)
 
+type Target struct {
+	Origin string
+	URL    string
+	Token  string
+}
+
 type Config struct {
 	MailPacePublicKey    ed25519.PublicKey
-	BrokerConfigPath     string
+	Target               Target
 	OTELEnabled          bool
 	OTELServiceName      string
 	OTELExporterEndpoint string
@@ -85,6 +91,18 @@ func parseEndpoint(value string) (any, error) {
 	return strings.TrimRight(value, "/"), nil
 }
 
+func parseTargetURL(value string) (any, error) {
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.Host == "" ||
+		(parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return nil, errors.New("expected an absolute http or https URL")
+	}
+	if parsed.User != nil {
+		return nil, errors.New("must not contain credentials")
+	}
+	return value, nil
+}
+
 func parsePublicKey(value string) (any, error) {
 	key, err := base64.StdEncoding.DecodeString(value)
 	if err != nil || len(key) != ed25519.PublicKeySize {
@@ -94,10 +112,12 @@ func parsePublicKey(value string) (any, error) {
 }
 
 var envSpecs = []envSpec{
-	{key: "MAILPACE_PUBLIC_KEY", required: true, mask: maskToken, parse: parsePublicKey},
-	{key: "BROKER_CONFIG_PATH", defaultValue: "/etc/infra-mail-hooks/consumers.json", hasDefault: true, parse: parseString},
+	{key: "MAILPACE_PUBLIC_KEY", required: true, parse: parsePublicKey},
+	{key: "ACCEPT_ORIGIN", required: true, parse: parseString},
+	{key: "TARGET_URL", required: true, parse: parseTargetURL},
+	{key: "TARGET_BEARER_AUTH_TOKEN", required: true, mask: maskToken, parse: parseString},
 	{key: "OTEL_ENABLED", defaultValue: "false", hasDefault: true, parse: parseBool},
-	{key: "OTEL_SERVICE_NAME", defaultValue: "infra-mail-hooks", hasDefault: true, parse: parseString},
+	{key: "OTEL_SERVICE_NAME", defaultValue: "infra-mail-delivery-relay", hasDefault: true, parse: parseString},
 	{key: "OTEL_EXPORTER_OTLP_ENDPOINT", required: true, parse: parseEndpoint},
 	{key: "OTEL_RESOURCE_ATTRIBUTES", defaultValue: "", hasDefault: true, parse: func(value string) (any, error) { return value, nil }},
 	{key: "PORT", defaultValue: "8080", hasDefault: true, parse: parsePort},
@@ -165,8 +185,12 @@ func Evaluate(lookup Lookup) (Config, EnvReport) {
 		return Config{}, report
 	}
 	return Config{
-		MailPacePublicKey:    values["MAILPACE_PUBLIC_KEY"].(ed25519.PublicKey),
-		BrokerConfigPath:     values["BROKER_CONFIG_PATH"].(string),
+		MailPacePublicKey: values["MAILPACE_PUBLIC_KEY"].(ed25519.PublicKey),
+		Target: Target{
+			Origin: values["ACCEPT_ORIGIN"].(string),
+			URL:    values["TARGET_URL"].(string),
+			Token:  values["TARGET_BEARER_AUTH_TOKEN"].(string),
+		},
 		OTELEnabled:          values["OTEL_ENABLED"].(bool),
 		OTELServiceName:      values["OTEL_SERVICE_NAME"].(string),
 		OTELExporterEndpoint: values["OTEL_EXPORTER_OTLP_ENDPOINT"].(string),

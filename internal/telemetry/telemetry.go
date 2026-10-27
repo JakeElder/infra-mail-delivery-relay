@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"os"
 
-	"infra-mail-hooks/internal/config"
-	"infra-mail-hooks/internal/logging"
+	"infra-mail-delivery-relay/internal/config"
+	"infra-mail-delivery-relay/internal/logging"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"infra-mail-hooks/internal/webhook"
+	"infra-mail-delivery-relay/internal/webhook"
 )
 
 var errInvalidSignature = errors.New("invalid webhook signature")

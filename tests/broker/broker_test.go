@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"infra-mail-hooks/internal/broker"
-	"infra-mail-hooks/internal/config"
-	"infra-mail-hooks/internal/webhook"
-	"infra-mail-hooks/tests/testutil"
+	"infra-mail-delivery-relay/internal/broker"
+	"infra-mail-delivery-relay/internal/config"
+	"infra-mail-delivery-relay/internal/webhook"
+	"infra-mail-delivery-relay/tests/testutil"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
@@ -36,18 +36,15 @@ func event(kind webhook.EmailKind) webhook.EmailEvent {
 	}
 }
 
-func consumer(route string) config.Consumer {
-	return config.Consumer{
-		ID: "2pm-web", Route: route,
-		TokenEnv: "2PM_WEB_BEARER_AUTH_TOKEN", Token: "test-token",
-	}
+func target(url string) config.Target {
+	return config.Target{Origin: "2pm-web", URL: url, Token: "test-token"}
 }
 
-func immediateDeps(route string) broker.Deps {
+func immediateDeps(url string) broker.Deps {
 	return broker.Deps{
-		Consumers: []config.Consumer{consumer(route)},
-		Sleep:     func(context.Context, time.Duration) error { return nil },
-		Jitter:    func() float64 { return 0 },
+		Target: target(url),
+		Sleep:  func(context.Context, time.Duration) error { return nil },
+		Jitter: func() float64 { return 0 },
 	}
 }
 
@@ -87,14 +84,14 @@ func TestForwardMapsTerminalEventsAndPayload(t *testing.T) {
 				context.Background(), event(test.kind),
 			)
 			if result.Outcome != webhook.BrokerForwarded || result.Attempts != 1 ||
-				result.Status != http.StatusNoContent || result.Consumer != "2pm-web" || calls != 1 {
+				result.Status != http.StatusNoContent || result.Target != "2pm-web" || calls != 1 {
 				t.Fatalf("unexpected result %+v, calls %d", result, calls)
 			}
 		})
 	}
 }
 
-func TestForwardIgnoresNonTerminalOrUnroutableEvents(t *testing.T) {
+func TestForwardIgnoresNonTerminalOrUnmatchedEvents(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		event  webhook.EmailEvent
@@ -107,11 +104,11 @@ func TestForwardIgnoresNonTerminalOrUnroutableEvents(t *testing.T) {
 			e.Tag = nil
 			return e
 		}(), reason: "missing_tag"},
-		{name: "unknown origin", event: func() webhook.EmailEvent {
+		{name: "origin mismatch", event: func() webhook.EmailEvent {
 			e := event(webhook.EmailDelivered)
 			e.Tag.Origin = "other-app"
 			return e
-		}(), reason: "unknown_origin"},
+		}(), reason: "origin_mismatch"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var calls atomic.Int32
@@ -125,35 +122,6 @@ func TestForwardIgnoresNonTerminalOrUnroutableEvents(t *testing.T) {
 				t.Fatalf("unexpected result %+v, calls %d", result, calls.Load())
 			}
 		})
-	}
-}
-
-func TestForwardSelectsConsumerByTagOrigin(t *testing.T) {
-	var webCalls, otherCalls int
-	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		webCalls++
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer web.Close()
-	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		otherCalls++
-		if r.Header.Get("Authorization") != "Bearer other-token" {
-			t.Fatalf("wrong consumer token")
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer other.Close()
-
-	deliveryBroker := broker.New(broker.Deps{Consumers: []config.Consumer{
-		consumer(web.URL),
-		{ID: "other-app", Route: other.URL, TokenEnv: "OTHER_TOKEN", Token: "other-token"},
-	}})
-	e := event(webhook.EmailDelivered)
-	e.Tag.Origin = "other-app"
-	result := deliveryBroker.Forward(context.Background(), e)
-	if result.Outcome != webhook.BrokerForwarded || result.Consumer != "other-app" ||
-		webCalls != 0 || otherCalls != 1 {
-		t.Fatalf("unexpected result %+v, web %d other %d", result, webCalls, otherCalls)
 	}
 }
 
@@ -244,7 +212,7 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func TestForwardRetriesTransportFailures(t *testing.T) {
 	var calls int
-	deps := immediateDeps("http://consumer.invalid/events")
+	deps := immediateDeps("http://target.invalid/events")
 	deps.Client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		calls++
 		return nil, errors.New("dial failed")
@@ -258,7 +226,7 @@ func TestForwardRetriesTransportFailures(t *testing.T) {
 
 func TestForwardStopsWhenRetryWaitIsCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	deps := immediateDeps("http://consumer.invalid/events")
+	deps := immediateDeps("http://target.invalid/events")
 	deps.Client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusServiceUnavailable,

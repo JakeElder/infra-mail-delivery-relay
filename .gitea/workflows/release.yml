@@ -1,10 +1,7 @@
 name: release
 
-# Single job, in order: verify -> version -> image -> git. The image is
-# pushed BEFORE the values bump lands on main, so the tag git references
-# always exists in the registry. CD: the release-commit push fires the
-# gitea webhook; Argo CD refreshes + auto-syncs (pull model - no cluster
-# credentials on the runner).
+# Publishes the image and release metadata. Deployment is a deliberate image
+# tag bump in the consuming application's chart.
 on:
   push:
     branches: [main]
@@ -24,16 +21,15 @@ jobs:
         run: |
           git config user.name "ci"
           git config user.email "ci@2pm.io"
-      # The cached tool image supplies the pinned Go and Helm versions.
       # Tests use generated keys and no env.
       - name: vet + test
         run: |
-          docker build --target tools -t infra-mail-hooks-tools .
+          docker build --target tools -t infra-mail-delivery-relay-tools .
           docker run --rm \
             -v "$PWD":/src \
-            -v infra-mail-hooks-go-mod:/go/pkg/mod \
-            -v infra-mail-hooks-go-build:/root/.cache/go-build \
-            -w /src infra-mail-hooks-tools \
+            -v infra-mail-delivery-relay-go-mod:/go/pkg/mod \
+            -v infra-mail-delivery-relay-go-build:/root/.cache/go-build \
+            -w /src infra-mail-delivery-relay-tools \
             sh -c "go vet ./... && go test ./..."
       - name: compute next version
         id: ver
@@ -59,18 +55,16 @@ jobs:
         run: |
           set -e
           echo "${{ secrets.REGISTRY_TOKEN }}" | docker login 10.10.0.31:3000 -u jake --password-stdin
-          IMG=10.10.0.31:3000/infra/infra-mail-hooks:$VERSION
+          IMG=10.10.0.31:3000/infra/infra-mail-delivery-relay:$VERSION
           docker build -t "$IMG" .
           docker push "$IMG"
-      - name: changelog + bump chart tag
+      - name: update changelog
+        if: steps.ver.outputs.release == 'true'
+        run: git-chglog --next-tag "${{ steps.ver.outputs.tag }}" -o CHANGELOG.md
+      - name: commit changelog, tag, push
         if: steps.ver.outputs.release == 'true'
         run: |
-          git-chglog --next-tag "${{ steps.ver.outputs.tag }}" -o CHANGELOG.md
-          sed -i "s|^  tag: .*|  tag: \"${{ steps.ver.outputs.version }}\"|" helm-charts/infra-mail-hooks/values.yaml
-      - name: commit, tag, push
-        if: steps.ver.outputs.release == 'true'
-        run: |
-          git add CHANGELOG.md helm-charts/infra-mail-hooks/values.yaml
+          git add CHANGELOG.md
           git commit -m "chore(release): ${{ steps.ver.outputs.version }} [skip ci]"
           git tag "${{ steps.ver.outputs.tag }}"
           git push origin main

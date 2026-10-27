@@ -12,7 +12,7 @@ const (
 )
 
 type BrokerResult struct {
-	Consumer string
+	Target   string
 	Outcome  BrokerOutcome
 	Reason   string
 	Cause    string
@@ -20,7 +20,7 @@ type BrokerResult struct {
 	Status   int
 }
 
-// Broker routes one normalized occurrence without owning provider HTTP responses or logs.
+// Broker forwards one normalized occurrence without owning provider HTTP responses or logs.
 type Broker interface {
 	Forward(ctx context.Context, event EmailEvent) BrokerResult
 }

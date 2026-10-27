@@ -3,8 +3,8 @@ package webhook_test
 import (
 	"testing"
 
-	"infra-mail-hooks/internal/webhook"
-	"infra-mail-hooks/tests/testutil"
+	"infra-mail-delivery-relay/internal/webhook"
+	"infra-mail-delivery-relay/tests/testutil"
 )
 
 func TestSelectCorrelationTag(t *testing.T) {

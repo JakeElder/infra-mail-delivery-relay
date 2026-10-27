@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"infra-mail-hooks/internal/config"
-	"infra-mail-hooks/internal/logging"
-	"infra-mail-hooks/tests/testutil"
+	"infra-mail-delivery-relay/internal/config"
+	"infra-mail-delivery-relay/internal/logging"
+	"infra-mail-delivery-relay/tests/testutil"
 
 	"go.opentelemetry.io/otel/attribute"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
@@ -49,14 +49,14 @@ func TestPrettyHandlerMatchesBootEnvOutput(t *testing.T) {
 	var output bytes.Buffer
 	logger := logging.New(&output, slog.LevelInfo, false, nil)
 	logger.Info("starting", "port", 8080, "env", logging.EnvReportValue(config.EnvReport{Rows: []config.EnvReportRow{
-		{Key: "MAILPACE_PUBLIC_KEY", Display: "[set, 44 chars]", Source: config.SourceEnv},
+		{Key: "TARGET_BEARER_AUTH_TOKEN", Display: "[set, 10 chars]", Source: config.SourceEnv},
 		{Key: "LOG_LEVEL", Display: "info", Source: config.SourceDefault},
 	}}))
 	lines := strings.Split(output.String(), "\n")
 	want := []string{
 		"    port: 8080",
 		"    env:",
-		"      \u25a0 MAILPACE_PUBLIC_KEY: [set, 44 chars]",
+		"      \u25a0 TARGET_BEARER_AUTH_TOKEN: [set, 10 chars]",
 		"      \u25a1 LOG_LEVEL: info",
 	}
 	for i, expected := range want {

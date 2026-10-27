@@ -1,8 +1,0 @@
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: {{ .Chart.Name }}-consumers
-  namespace: {{ .Release.Namespace }}
-data:
-  consumers.json: |
-{{ toPrettyJson (dict "consumers" .Values.consumers) | nindent 4 }}
