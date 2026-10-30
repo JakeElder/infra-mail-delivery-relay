@@ -16,6 +16,7 @@ import (
 	"infra-mail-delivery-relay/internal/broker"
 	"infra-mail-delivery-relay/internal/config"
 	"infra-mail-delivery-relay/internal/logging"
+	"infra-mail-delivery-relay/internal/maileroo"
 	"infra-mail-delivery-relay/internal/mailpace"
 	"infra-mail-delivery-relay/internal/webhook"
 	"infra-mail-delivery-relay/tests/testutil"
@@ -48,7 +49,10 @@ func newTestServerWithBroker(t *testing.T, broker webhook.Broker) (http.Handler,
 	}
 	var output bytes.Buffer
 	logger := logging.New(&output, slog.LevelDebug, false, nil)
-	return webhook.NewServer(mailpace.New(publicKey), broker, logger), privateKey, &output
+	routes := map[string]webhook.ProviderRoute{
+		"mailpace": {Provider: mailpace.New(publicKey), SuccessStatus: http.StatusNoContent},
+	}
+	return webhook.NewServer(routes, broker, logger), privateKey, &output
 }
 
 func TestWebhookAcceptsSupportedEvents(t *testing.T) {
@@ -160,6 +164,49 @@ func TestSignedWebhookForwardsThroughRealBroker(t *testing.T) {
 	if forwarded["tag"] != testutil.CorrelationTag || forwarded["event"] != "sent" ||
 		forwarded["at"] != "2026-10-26T03:21:02.123456789Z" {
 		t.Fatalf("unexpected downstream body: %+v", forwarded)
+	}
+}
+
+func TestMailerooWebhook(t *testing.T) {
+	var received webhook.EmailEvent
+	deliveryBroker := brokerFunc(func(_ context.Context, event webhook.EmailEvent) webhook.BrokerResult {
+		received = event
+		return webhook.BrokerResult{Outcome: webhook.BrokerForwarded}
+	})
+	var output bytes.Buffer
+	logger := logging.New(&output, slog.LevelDebug, false, nil)
+	routes := map[string]webhook.ProviderRoute{
+		"maileroo": {Provider: maileroo.New("test-secret"), SuccessStatus: http.StatusOK},
+	}
+	handler := webhook.NewServer(routes, deliveryBroker, logger)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, testutil.SignedMailerooWebhookRequest(
+		t, "test-secret", testutil.MailerooBody(t, "delivered"),
+	))
+	if response.Code != http.StatusOK || response.Body.Len() != 0 {
+		t.Fatalf("response = %d %q", response.Code, response.Body.String())
+	}
+	if received.Kind != webhook.EmailDelivered || received.Tag == nil ||
+		received.Tag.Raw != testutil.CorrelationTag {
+		t.Fatalf("unexpected forwarded event: %+v", received)
+	}
+	logs := output.String()
+	for _, want := range []string{
+		`esp: "maileroo"`, `kind: "delivered"`,
+		`messageId: "<provider-42@maileroo.com>"`,
+		`tag: "` + testutil.CorrelationTag + `"`,
+	} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("logs missing %q:\n%s", want, logs)
+		}
+	}
+	for _, private := range []string{
+		"recipient@example.com", "sender@example.com", "private subject",
+		"private provider response", "unrelated tag",
+	} {
+		if strings.Contains(logs, private) {
+			t.Fatalf("logs leaked payload data %q:\n%s", private, logs)
+		}
 	}
 }
 

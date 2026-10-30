@@ -2,12 +2,16 @@ package testutil
 
 import (
 	"crypto/ed25519"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 const CorrelationTag = "2pm-web:verification:019b8f10-6a7b-7c8d-9e0f-123456789abc"
@@ -30,6 +34,7 @@ func PublicKey() ed25519.PublicKey {
 func ValidEnv() map[string]string {
 	return map[string]string{
 		"MAILPACE_PUBLIC_KEY":         base64.StdEncoding.EncodeToString(PublicKey()),
+		"MAILEROO_WEBHOOK_SECRET":     "maileroo-secret",
 		"ACCEPT_ORIGIN":               "2pm-web",
 		"TARGET_URL":                  "http://x-2pm-web:8081/api/email-events",
 		"TARGET_BEARER_AUTH_TOKEN":    "test-token",
@@ -46,6 +51,20 @@ func SignedWebhookRequest(
 	req := httptest.NewRequest(http.MethodPost, "/webhooks/mailpace", strings.NewReader(body))
 	signature := ed25519.Sign(privateKey, []byte(body))
 	req.Header.Set("X-MailPace-Signature", base64.StdEncoding.EncodeToString(signature))
+	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
+func SignedMailerooWebhookRequest(
+	t testing.TB,
+	secret string,
+	body string,
+) *http.Request {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/maileroo", strings.NewReader(body))
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(body))
+	req.Header.Set("X-Maileroo-Signature", hex.EncodeToString(mac.Sum(nil)))
 	req.Header.Set("Content-Type", "application/json")
 	return req
 }
@@ -68,6 +87,35 @@ func MailPaceBody(t testing.TB, event string) string {
 			"message_id": "<provider-42@mailer.mailpace.com>",
 			"tags":       []string{CorrelationTag, "other"},
 		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
+func MailerooBody(t testing.TB, event string) string {
+	t.Helper()
+	at := time.Date(2026, 10, 26, 3, 21, 2, 0, time.UTC)
+	body, err := json.Marshal(map[string]any{
+		"domain_id": 42,
+		"event_data": map[string]any{
+			"from":    "sender@example.com",
+			"to":      "recipient@example.com",
+			"subject": "private subject",
+			"reason":  "private provider response",
+		},
+		"event_id":             "event-42",
+		"event_time":           at.Unix(),
+		"event_type":           event,
+		"inserted_at":          at.Format(time.RFC3339),
+		"message_id":           "<provider-42@maileroo.com>",
+		"message_reference_id": "reference-42",
+		"tags": map[string]string{
+			"correlation": CorrelationTag,
+			"other":       "unrelated tag",
+		},
+		"user_id": 7,
 	})
 	if err != nil {
 		t.Fatal(err)

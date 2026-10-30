@@ -38,6 +38,9 @@ func TestEvaluateEnvDefaultsAndReporting(t *testing.T) {
 	if byKey["TARGET_BEARER_AUTH_TOKEN"].Display != "[set, 10 chars]" {
 		t.Fatalf("target token was not masked: %+v", byKey["TARGET_BEARER_AUTH_TOKEN"])
 	}
+	if byKey["MAILEROO_WEBHOOK_SECRET"].Display != "[set, 15 chars]" {
+		t.Fatalf("Maileroo secret was not masked: %+v", byKey["MAILEROO_WEBHOOK_SECRET"])
+	}
 	if byKey["OTEL_ENABLED"].Source != config.SourceDefault ||
 		byKey["OTEL_SERVICE_NAME"].Source != config.SourceDefault {
 		t.Fatal("default sources were not reported")
@@ -50,8 +53,8 @@ func TestEvaluateEnvReportsAllFailuresAndDefaults(t *testing.T) {
 		"PORT":                "70000",
 		"LOG_LEVEL":           "verbose",
 	}))
-	if report.OK() || len(report.Errors) != 7 {
-		t.Fatalf("expected seven errors including missing target configuration: %v", report.Errors)
+	if report.OK() || len(report.Errors) != 8 {
+		t.Fatalf("expected eight errors including missing target configuration: %v", report.Errors)
 	}
 	byKey := make(map[string]config.EnvReportRow)
 	for _, row := range report.Rows {

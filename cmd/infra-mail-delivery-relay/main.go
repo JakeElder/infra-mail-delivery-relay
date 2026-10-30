@@ -13,6 +13,7 @@ import (
 	"infra-mail-delivery-relay/internal/broker"
 	"infra-mail-delivery-relay/internal/config"
 	"infra-mail-delivery-relay/internal/logging"
+	"infra-mail-delivery-relay/internal/maileroo"
 	"infra-mail-delivery-relay/internal/mailpace"
 	"infra-mail-delivery-relay/internal/telemetry"
 	"infra-mail-delivery-relay/internal/webhook"
@@ -44,11 +45,18 @@ func run(args []string) int {
 	}
 	logger.Info("starting", "port", settings.Port, "env", logging.EnvReportValue(report))
 
-	provider := mailpace.New(settings.MailPacePublicKey)
+	routes := map[string]webhook.ProviderRoute{
+		"mailpace": {
+			Provider: mailpace.New(settings.MailPacePublicKey), SuccessStatus: http.StatusNoContent,
+		},
+		"maileroo": {
+			Provider: maileroo.New(settings.MailerooWebhookSecret), SuccessStatus: http.StatusOK,
+		},
+	}
 	deliveryBroker := broker.New(broker.Deps{Target: settings.Target})
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", settings.Port),
-		Handler:           webhook.NewServer(provider, deliveryBroker, logger),
+		Handler:           webhook.NewServer(routes, deliveryBroker, logger),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

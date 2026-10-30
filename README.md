@@ -1,20 +1,21 @@
 # infra-mail-delivery-relay
 
-MailPace webhook ingress and delivery relay. Each instance verifies
-signatures, normalizes payloads, and forwards terminal events for one origin
-to one target. It does not decode recipients or change suppression state.
+MailPace and Maileroo webhook ingress and delivery relay. Each instance
+verifies signatures, normalizes payloads, and forwards terminal events for one
+origin to one target. It does not decode recipients or change suppression state.
 
 ## Accepted hooks
 
-| MailPace event | Normalized kind |
-| --- | --- |
-| `email.queued` | `queued` |
-| `email.delivered` | `delivered` |
-| `email.deferred` | `deferred` |
-| `email.bounced` | `bounced` |
-| `email.spam` | `spam` |
+| MailPace event | Maileroo event | Normalized kind |
+| --- | --- | --- |
+| `email.queued` | `accepted` | `queued` |
+| `email.delivered` | `delivered` | `delivered` |
+| `email.deferred` | `deferred` | `deferred` |
+| `email.bounced` | `rejected`, `failed` | `bounced` |
+| `email.spam` | `complained` | `spam` |
 
-Other authentic events return 204 and are ignored.
+Other authentic events are ignored. MailPace acknowledges them with 204 and
+Maileroo with 200.
 
 ## Endpoint
 
@@ -22,16 +23,21 @@ Other authentic events return 204 and are ignored.
 POST /webhooks/mailpace
 Content-Type: application/json
 X-MailPace-Signature: <base64 Ed25519 signature>
+
+POST /webhooks/maileroo
+Content-Type: application/json
+X-Maileroo-Signature: <hex HMAC-SHA256 signature>
 ```
 
-The signature covers the exact raw request body. `MAILPACE_PUBLIC_KEY` is the
-base64 Ed25519 public key from the MailPace domain.
+Both signatures cover the exact raw request body. `MAILPACE_PUBLIC_KEY` is the
+base64 Ed25519 public key from the MailPace domain. Maileroo uses HMAC-SHA256
+with `MAILEROO_WEBHOOK_SECRET`.
 
 | Condition | Response |
 | --- | --- |
-| Supported, authentic event, ignored or accepted downstream | 204 |
+| Supported, authentic event, ignored or accepted downstream | 204 MailPace, 200 Maileroo |
 | Supported event whose downstream delivery fails | 503 |
-| Unsupported, authentic event | 204 |
+| Unsupported, authentic event | 204 MailPace, 200 Maileroo |
 | Signed malformed JSON or invalid required fields | 400 |
 | Missing or incorrect signature | 401 |
 | Wrong method | 405 |
@@ -70,6 +76,24 @@ Required payload fields are a positive integer `id`, an RFC3339 `updated_at`,
 and a non-empty `message_id`. The service selects the first valid
 `origin:kind:id` tag and logs it as the correlation handle. Events without a
 matching tag are still accepted, but omit `tag` from their logs.
+
+Maileroo uses a flat event envelope. This is a minimal accepted example:
+
+```json
+{
+  "domain_id": 42,
+  "event_time": 1792984862,
+  "event_type": "delivered",
+  "message_id": "<provider-42@maileroo.com>",
+  "tags": {
+    "correlation": "2pm-web:verification:019b8f10-6a7b-7c8d-9e0f-123456789abc"
+  }
+}
+```
+
+Required fields are a positive integer `domain_id` and `event_time`, plus a
+non-empty `message_id`. `event_time` is Unix seconds. The optional
+`tags.correlation` value uses the same `origin:kind:id` contract as MailPace.
 
 ## Relay contract
 
@@ -126,13 +150,15 @@ HTTP/1.1 204 No Content
 Required:
 
 - `MAILPACE_PUBLIC_KEY`: base64 Ed25519 public key.
+- `MAILEROO_WEBHOOK_SECRET`: shared secret for Maileroo HMAC signatures.
 - `ACCEPT_ORIGIN`: the correlation-tag origin accepted by this instance.
 - `TARGET_URL`: absolute HTTP or HTTPS delivery endpoint, without credentials.
 - `TARGET_BEARER_AUTH_TOKEN`: bearer token sent to the target.
 - `OTEL_EXPORTER_OTLP_ENDPOINT`: for example `http://10.10.0.141:4318`.
 
-The MailPace public key is non-secret configuration. Only the target bearer
-token requires secret storage and masked environment reporting.
+The MailPace public key is non-secret configuration. The target bearer token
+and Maileroo shared secret require secret storage and masked environment
+reporting.
 
 Defaults: `OTEL_ENABLED=false`,
 `OTEL_SERVICE_NAME=infra-mail-delivery-relay`, `PORT=8080`, and
@@ -150,8 +176,9 @@ Named webhook events are `mail.webhook.received`, `mail.webhook.ignored`, and
 `mail.delivery.ignored`, `mail.delivery.rejected`, and `mail.delivery.failed`.
 Logs carry opaque handles only, never recipients, content, credentials, or
 unrelated tags. OTLP logs ship to the `apps` stream with trace correlation;
-webhook root spans are named `POST /webhooks/mailpace` and downstream attempts
-are CLIENT spans named `mail.delivery.forward`.
+webhook root spans are named `POST /webhooks/mailpace` or
+`POST /webhooks/maileroo`, and downstream attempts are CLIENT spans named
+`mail.delivery.forward`.
 
 ## Development
 

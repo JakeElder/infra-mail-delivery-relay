@@ -22,13 +22,14 @@ type Target struct {
 }
 
 type Config struct {
-	MailPacePublicKey    ed25519.PublicKey
-	Target               Target
-	OTELEnabled          bool
-	OTELServiceName      string
-	OTELExporterEndpoint string
-	Port                 int
-	LogLevel             slog.Level
+	MailPacePublicKey     ed25519.PublicKey
+	MailerooWebhookSecret string
+	Target                Target
+	OTELEnabled           bool
+	OTELServiceName       string
+	OTELExporterEndpoint  string
+	Port                  int
+	LogLevel              slog.Level
 }
 
 type envSpec struct {
@@ -113,6 +114,7 @@ func parsePublicKey(value string) (any, error) {
 
 var envSpecs = []envSpec{
 	{key: "MAILPACE_PUBLIC_KEY", required: true, parse: parsePublicKey},
+	{key: "MAILEROO_WEBHOOK_SECRET", required: true, mask: maskToken, parse: parseString},
 	{key: "ACCEPT_ORIGIN", required: true, parse: parseString},
 	{key: "TARGET_URL", required: true, parse: parseTargetURL},
 	{key: "TARGET_BEARER_AUTH_TOKEN", required: true, mask: maskToken, parse: parseString},
@@ -185,7 +187,8 @@ func Evaluate(lookup Lookup) (Config, EnvReport) {
 		return Config{}, report
 	}
 	return Config{
-		MailPacePublicKey: values["MAILPACE_PUBLIC_KEY"].(ed25519.PublicKey),
+		MailPacePublicKey:     values["MAILPACE_PUBLIC_KEY"].(ed25519.PublicKey),
+		MailerooWebhookSecret: values["MAILEROO_WEBHOOK_SECRET"].(string),
 		Target: Target{
 			Origin: values["ACCEPT_ORIGIN"].(string),
 			URL:    values["TARGET_URL"].(string),
