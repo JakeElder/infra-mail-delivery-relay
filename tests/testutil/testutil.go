@@ -111,9 +111,9 @@ func MailerooBody(t testing.TB, event string) string {
 		"inserted_at":          at.Format(time.RFC3339),
 		"message_id":           "<provider-42@maileroo.com>",
 		"message_reference_id": "reference-42",
-		"tags": map[string]string{
-			"correlation": CorrelationTag,
-			"other":       "unrelated tag",
+		"tags": []map[string]string{
+			{"name": "correlation", "value": CorrelationTag},
+			{"name": "other", "value": "unrelated tag"},
 		},
 		"user_id": 7,
 	})

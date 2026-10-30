@@ -67,7 +67,7 @@ func TestNormalizeRejectsMalformedPayload(t *testing.T) {
 		`{"event_type":"accepted","event_time":1,"message_id":"x"}`,
 		`{"event_type":"accepted","event_time":1,"domain_id":42}`,
 		`{"event_type":"accepted","domain_id":42,"message_id":"x"}`,
-		`{"event_type":"accepted","event_time":1,"domain_id":42,"message_id":"x","tags":[]}`,
+		`{"event_type":"accepted","event_time":1,"domain_id":42,"message_id":"x","tags":{}}`,
 	} {
 		if _, err := provider.Normalize([]byte(body)); err == nil {
 			t.Fatalf("accepted malformed payload: %s", body)

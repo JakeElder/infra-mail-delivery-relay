@@ -85,15 +85,18 @@ Maileroo uses a flat event envelope. This is a minimal accepted example:
   "event_time": 1792984862,
   "event_type": "delivered",
   "message_id": "<provider-42@maileroo.com>",
-  "tags": {
-    "correlation": "2pm-web:verification:019b8f10-6a7b-7c8d-9e0f-123456789abc"
-  }
+  "tags": [
+    {
+      "name": "correlation",
+      "value": "2pm-web:verification:019b8f10-6a7b-7c8d-9e0f-123456789abc"
+    }
+  ]
 }
 ```
 
 Required fields are a positive integer `domain_id` and `event_time`, plus a
-non-empty `message_id`. `event_time` is Unix seconds. The optional
-`tags.correlation` value uses the same `origin:kind:id` contract as MailPace.
+non-empty `message_id`. `event_time` is Unix seconds. The optional tag entry
+named `correlation` uses the same `origin:kind:id` contract as MailPace.
 
 ## Relay contract
 

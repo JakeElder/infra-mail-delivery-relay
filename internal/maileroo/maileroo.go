@@ -35,12 +35,17 @@ func (p *Provider) Verify(header http.Header, body []byte) error {
 
 // Only these fields are decoded. Recipients, reasons, and engagement data in
 // the Maileroo payload never enter the application or its telemetry.
+type tag struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 type payload struct {
-	EventType string            `json:"event_type"`
-	EventTime int64             `json:"event_time"`
-	DomainID  *int64            `json:"domain_id"`
-	MessageID string            `json:"message_id"`
-	Tags      map[string]string `json:"tags"`
+	EventType string `json:"event_type"`
+	EventTime int64  `json:"event_time"`
+	DomainID  *int64 `json:"domain_id"`
+	MessageID string `json:"message_id"`
+	Tags      []tag  `json:"tags"`
 }
 
 func (p *Provider) Normalize(body []byte) (webhook.EmailEvent, error) {
@@ -69,11 +74,17 @@ func (p *Provider) Normalize(body []byte) (webhook.EmailEvent, error) {
 		strings.TrimSpace(input.MessageID) == "" {
 		return webhook.EmailEvent{}, errors.New("invalid webhook payload")
 	}
+	var correlationTags []string
+	for _, tag := range input.Tags {
+		if tag.Name == "correlation" {
+			correlationTags = append(correlationTags, tag.Value)
+		}
+	}
 	return webhook.EmailEvent{
 		Kind:       kind,
 		ProviderID: *input.DomainID,
 		MessageID:  input.MessageID,
-		Tag:        webhook.SelectCorrelationTag([]string{input.Tags["correlation"]}),
+		Tag:        webhook.SelectCorrelationTag(correlationTags),
 		At:         time.Unix(input.EventTime, 0).UTC(),
 	}, nil
 }

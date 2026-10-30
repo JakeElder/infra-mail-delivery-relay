@@ -61,9 +61,6 @@ func newProviderHandler(
 				w.WriteHeader(route.SuccessStatus)
 				return
 			}
-			if esp == "maileroo" {
-				logger.Info("maileroo webhook payload rejected", "body", string(body))
-			}
 			rejectWebhook(r, logger, w, esp, "invalid_payload", http.StatusBadRequest)
 			return
 		}
