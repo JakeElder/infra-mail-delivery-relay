@@ -210,6 +210,28 @@ func TestMailerooWebhook(t *testing.T) {
 	}
 }
 
+func TestMailerooRejectedPayloadLogsRawBody(t *testing.T) {
+	var output bytes.Buffer
+	logger := logging.New(&output, slog.LevelDebug, false, nil)
+	routes := map[string]webhook.ProviderRoute{
+		"maileroo": {Provider: maileroo.New("test-secret"), SuccessStatus: http.StatusOK},
+	}
+	handler := webhook.NewServer(routes, brokerFunc(func(context.Context, webhook.EmailEvent) webhook.BrokerResult {
+		return webhook.BrokerResult{Outcome: webhook.BrokerForwarded}
+	}), logger)
+	body := `{"event_type":"delivered","event_data":{"to":"debug@example.com"}}`
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, testutil.SignedMailerooWebhookRequest(t, "test-secret", body))
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("response = %d, want 400", response.Code)
+	}
+	logs := output.String()
+	if !strings.Contains(logs, "maileroo webhook payload rejected") ||
+		!strings.Contains(logs, "debug@example.com") {
+		t.Fatalf("raw payload missing from logs:\n%s", logs)
+	}
+}
+
 func TestWebhookRedeliveryIsSafe(t *testing.T) {
 	handler, privateKey, output := newTestServer(t)
 	body := testutil.MailPaceBody(t, "email.delivered")
