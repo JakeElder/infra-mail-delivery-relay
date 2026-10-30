@@ -162,8 +162,8 @@ go vet ./...
 ```
 
 The command is in `cmd/infra-mail-delivery-relay`, implementation packages are
-in `internal`, and mirrored external tests are in `tests`. The Gitea workflow
-runs tests, versions with svu, updates the changelog, tags the source, and
-pushes the image. It does not deploy. A consuming application's chart owns
-the instance configuration and image tag; Argo CD applies that chart,
-including its public webhook route.
+in `internal`, and mirrored external tests are in `tests`. The Gitea stage
+workflow runs tests on `develop` and pushes an `<8-char-sha>` image. It does
+not deploy or update a chart. A consuming application's chart owns the
+instance configuration and image tag; Argo CD applies that chart, including
+its public webhook route.
