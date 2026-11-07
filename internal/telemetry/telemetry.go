@@ -8,8 +8,10 @@ import (
 	"os"
 
 	"infra-mail-delivery-relay/internal/config"
+	"infra-mail-delivery-relay/internal/e2ebaggage"
 	"infra-mail-delivery-relay/internal/logging"
 
+	"go.opentelemetry.io/contrib/processors/baggagecopy"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
@@ -61,6 +63,7 @@ func Setup(
 	}
 	traces := sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(traceExporter),
+		sdktrace.WithSpanProcessor(baggagecopy.NewSpanProcessor(e2ebaggage.Valid)),
 		sdktrace.WithResource(res),
 	)
 	logExporter, err := otlploghttp.New(ctx,

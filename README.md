@@ -183,6 +183,14 @@ webhook root spans are named `POST /webhooks/mailpace` or
 `POST /webhooks/maileroo`, and downstream attempts are CLIENT spans named
 `mail.delivery.forward`.
 
+Inbound W3C baggage on webhook requests is extracted, reduced to the
+validated e2e entries `e2e.suite` (a lowercase slug) and `e2e.run_id` (a
+UUID), and re-injected toward the owned delivery target; arbitrary inbound
+baggage never enters telemetry or forwarded requests. Filtered baggage span
+processing and the log handler stamp those two entries on owned-service
+spans and logs so runs can be filtered in OpenObserve by `e2e.suite` and
+`e2e.run_id`.
+
 ## Development
 
 ```sh

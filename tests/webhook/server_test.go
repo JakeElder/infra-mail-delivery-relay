@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"infra-mail-delivery-relay/internal/broker"
@@ -23,6 +24,8 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/baggage"
+	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
@@ -97,6 +100,47 @@ func TestWebhookAcceptsSupportedEvents(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestWebhookExtractsSanitizedE2EBaggage(t *testing.T) {
+	// telemetry.Setup installs the composite propagator in production.
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+		propagation.TraceContext{}, propagation.Baggage{}))
+	var seen atomic.Value
+	handler, privateKey, _ := newTestServerWithBroker(t, brokerFunc(
+		func(ctx context.Context, _ webhook.EmailEvent) webhook.BrokerResult {
+			seen.Store(baggage.FromContext(ctx))
+			return webhook.BrokerResult{Outcome: webhook.BrokerForwarded}
+		}))
+	request := testutil.SignedWebhookRequest(t, privateKey, testutil.MailPaceBody(t, "email.delivered"))
+	request.Header.Set("baggage",
+		"e2e.suite=2pm-web-mail-flow,e2e.run_id=01234567-89ab-cdef-0123-456789abcdef,recipient=a@b.io")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("response = %d", response.Code)
+	}
+	sanitized, ok := seen.Load().(baggage.Baggage)
+	if !ok {
+		t.Fatal("broker context baggage was never captured")
+	}
+	if sanitized.Len() != 2 {
+		t.Fatalf("members = %d, want 2", sanitized.Len())
+	}
+	for _, member := range sanitized.Members() {
+		switch member.Key() {
+		case "e2e.suite":
+			if member.Value() != "2pm-web-mail-flow" {
+				t.Fatalf("suite = %q", member.Value())
+			}
+		case "e2e.run_id":
+			if member.Value() != "01234567-89ab-cdef-0123-456789abcdef" {
+				t.Fatalf("run id = %q", member.Value())
+			}
+		default:
+			t.Fatalf("unexpected member %q", member.Key())
+		}
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"infra-mail-delivery-relay/internal/e2ebaggage"
 	"infra-mail-delivery-relay/internal/logging"
 
 	"go.opentelemetry.io/otel"
@@ -132,6 +133,7 @@ func webhookTrace(esp string, next http.Handler) http.Handler {
 		ctx := otel.GetTextMapPropagator().Extract(
 			r.Context(), propagation.HeaderCarrier(r.Header),
 		)
+		ctx = e2ebaggage.Context(ctx)
 		ctx, span := otel.Tracer("infra-mail-delivery-relay").Start(
 			ctx,
 			r.Method+" "+r.URL.Path,
