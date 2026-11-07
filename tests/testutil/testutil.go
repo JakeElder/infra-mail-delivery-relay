@@ -33,7 +33,7 @@ func PublicKey() ed25519.PublicKey {
 
 func ValidEnv() map[string]string {
 	return map[string]string{
-		"MAILPACE_PUBLIC_KEY":         base64.StdEncoding.EncodeToString(PublicKey()),
+		"MAILPACE_PUBLIC_KEY_B64":     base64.StdEncoding.EncodeToString(PublicKey()),
 		"MAILEROO_WEBHOOK_SECRET":     "maileroo-secret",
 		"ACCEPT_ORIGIN":               "2pm-web",
 		"TARGET_URL":                  "http://x-2pm-web:8081/api/email-events",

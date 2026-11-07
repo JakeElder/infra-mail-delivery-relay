@@ -28,7 +28,7 @@ func TestEvaluateEnvDefaultsAndReporting(t *testing.T) {
 	if len(settings.MailPacePublicKey) != ed25519.PublicKeySize {
 		t.Fatal("public key was not decoded")
 	}
-	if got := report.Rows[0].Display; got != testutil.ValidEnv()["MAILPACE_PUBLIC_KEY"] {
+	if got := report.Rows[0].Display; got != testutil.ValidEnv()["MAILPACE_PUBLIC_KEY_B64"] {
 		t.Fatalf("public key was not reported as plain configuration: %q", got)
 	}
 	byKey := make(map[string]config.EnvReportRow)
@@ -49,9 +49,9 @@ func TestEvaluateEnvDefaultsAndReporting(t *testing.T) {
 
 func TestEvaluateEnvReportsAllFailuresAndDefaults(t *testing.T) {
 	_, report := config.Evaluate(testutil.Lookup(map[string]string{
-		"MAILPACE_PUBLIC_KEY": "not-base64",
-		"PORT":                "70000",
-		"LOG_LEVEL":           "verbose",
+		"MAILPACE_PUBLIC_KEY_B64": "not-base64",
+		"PORT":                    "70000",
+		"LOG_LEVEL":               "verbose",
 	}))
 	if report.OK() || len(report.Errors) != 8 {
 		t.Fatalf("expected eight errors including missing target configuration: %v", report.Errors)
@@ -60,8 +60,8 @@ func TestEvaluateEnvReportsAllFailuresAndDefaults(t *testing.T) {
 	for _, row := range report.Rows {
 		byKey[row.Key] = row
 	}
-	if byKey["MAILPACE_PUBLIC_KEY"].Display != "not-base64" {
-		t.Fatalf("invalid public key was not reported: %+v", byKey["MAILPACE_PUBLIC_KEY"])
+	if byKey["MAILPACE_PUBLIC_KEY_B64"].Display != "not-base64" {
+		t.Fatalf("invalid public key was not reported: %+v", byKey["MAILPACE_PUBLIC_KEY_B64"])
 	}
 	if byKey["OTEL_EXPORTER_OTLP_ENDPOINT"].Source != config.SourceMissing {
 		t.Fatal("missing required value was not marked missing")
@@ -82,7 +82,7 @@ func TestEvaluateEnvRejectsCredentialedTargetURL(t *testing.T) {
 
 func TestEvaluateEnvRejectsInvalidKeyLengthAndEndpoint(t *testing.T) {
 	values := testutil.ValidEnv()
-	values["MAILPACE_PUBLIC_KEY"] = "YQ=="
+	values["MAILPACE_PUBLIC_KEY_B64"] = "YQ=="
 	values["OTEL_EXPORTER_OTLP_ENDPOINT"] = "file:///tmp/socket"
 	_, report := config.Evaluate(testutil.Lookup(values))
 	if len(report.Errors) != 2 {
@@ -117,7 +117,7 @@ func TestRunCheckEnvStrictAndCI(t *testing.T) {
 func TestRenderEnvReportMatchesContract(t *testing.T) {
 	_, report := config.Evaluate(testutil.Lookup(map[string]string{}))
 	output := config.RenderEnvReport(report, false)
-	if !strings.Contains(output, "MAILPACE_PUBLIC_KEY          missing  (not set)\n") {
+	if !strings.Contains(output, "MAILPACE_PUBLIC_KEY_B64      missing  (not set)\n") {
 		t.Fatalf("unexpected report alignment:\n%s", output)
 	}
 	if !strings.Contains(output, "OTEL_SERVICE_NAME            default  infra-mail-delivery-relay\n") {

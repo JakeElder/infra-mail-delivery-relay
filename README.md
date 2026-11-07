@@ -29,8 +29,8 @@ Content-Type: application/json
 X-Maileroo-Signature: <hex HMAC-SHA256 signature>
 ```
 
-Both signatures cover the exact raw request body. `MAILPACE_PUBLIC_KEY` is the
-base64 Ed25519 public key from the MailPace domain. Maileroo uses HMAC-SHA256
+Both signatures cover the exact raw request body. `MAILPACE_PUBLIC_KEY_B64`
+is the base64 Ed25519 public key from the MailPace domain. Maileroo uses HMAC-SHA256
 with `MAILEROO_WEBHOOK_SECRET`.
 
 | Condition | Response |
@@ -152,7 +152,7 @@ HTTP/1.1 204 No Content
 
 Required:
 
-- `MAILPACE_PUBLIC_KEY`: base64 Ed25519 public key.
+- `MAILPACE_PUBLIC_KEY_B64`: base64 Ed25519 public key.
 - `MAILEROO_WEBHOOK_SECRET`: shared secret for Maileroo HMAC signatures.
 - `ACCEPT_ORIGIN`: the correlation-tag origin accepted by this instance.
 - `TARGET_URL`: absolute HTTP or HTTPS delivery endpoint, without credentials.
