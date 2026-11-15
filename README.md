@@ -1,21 +1,21 @@
 # infra-mail-delivery-relay
 
-MailPace and Maileroo webhook ingress and delivery relay. Each instance
-verifies signatures, normalizes payloads, and forwards terminal events for one
-origin to one target. It does not decode recipients or change suppression state.
+MailPace, Maileroo, and Resend webhook ingress and delivery relay. Each
+instance verifies signatures, normalizes payloads, and forwards terminal events
+for one origin to one target. It does not decode recipients or change suppression state.
 
 ## Accepted hooks
 
-| MailPace event | Maileroo event | Normalized kind |
-| --- | --- | --- |
-| `email.queued` | `accepted` | `queued` |
-| `email.delivered` | `delivered` | `delivered` |
-| `email.deferred` | `deferred` | `deferred` |
-| `email.bounced` | `rejected`, `failed` | `bounced` |
-| `email.spam` | `complained` | `spam` |
+| MailPace event | Maileroo event | Resend event | Normalized kind |
+| --- | --- | --- | --- |
+| `email.queued` | `accepted` | `email.sent` | `queued` |
+| `email.delivered` | `delivered` | `email.delivered` | `delivered` |
+| `email.deferred` | `deferred` | `email.delivery_delayed` | `deferred` |
+| `email.bounced` | `rejected`, `failed` | `email.bounced`, `email.failed`, `email.suppressed` | `bounced` |
+| `email.spam` | `complained` | `email.complained` | `spam` |
 
-Other authentic events are ignored. MailPace acknowledges them with 204 and
-Maileroo with 200.
+Other authentic events are ignored. MailPace acknowledges them with 204;
+Maileroo and Resend use 200.
 
 ## Endpoint
 
@@ -27,17 +27,26 @@ X-MailPace-Signature: <base64 Ed25519 signature>
 POST /webhooks/maileroo
 Content-Type: application/json
 X-Maileroo-Signature: <hex HMAC-SHA256 signature>
+
+POST /webhooks/resend
+Content-Type: application/json
+svix-id: <event identifier>
+svix-timestamp: <Unix seconds>
+svix-signature: <Svix HMAC-SHA256 signature>
 ```
 
-Both signatures cover the exact raw request body. `MAILPACE_PUBLIC_KEY_B64`
-is the base64 Ed25519 public key from the MailPace domain. Maileroo uses HMAC-SHA256
-with `MAILEROO_WEBHOOK_SECRET`.
+MailPace and Maileroo signatures cover the exact raw request body.
+`MAILPACE_PUBLIC_KEY_B64` is the base64 Ed25519 public key from the MailPace
+domain. Maileroo uses HMAC-SHA256 with `MAILEROO_WEBHOOK_SECRET`. Resend uses
+`RESEND_WEBHOOK_SECRET` to verify the Svix signed content, which binds the
+event ID and timestamp to the raw body; timestamps older than five minutes are
+rejected.
 
 | Condition | Response |
 | --- | --- |
-| Supported, authentic event, ignored or accepted downstream | 204 MailPace, 200 Maileroo |
+| Supported, authentic event, ignored or accepted downstream | 204 MailPace, 200 Maileroo/Resend |
 | Supported event whose downstream delivery fails | 503 |
-| Unsupported, authentic event | 204 MailPace, 200 Maileroo |
+| Unsupported, authentic event | 204 MailPace, 200 Maileroo/Resend |
 | Signed malformed JSON or invalid required fields | 400 |
 | Missing or incorrect signature | 401 |
 | Wrong method | 405 |
@@ -98,6 +107,25 @@ Required fields are a positive integer `domain_id` and `event_time`, plus a
 non-empty `message_id`. `event_time` is Unix seconds. The optional tag entry
 named `correlation` uses the same `origin:kind:id` contract as MailPace.
 
+Resend nests event data under `data`. Its `correlation` tag is the base64url
+encoding of the same raw correlation tag, because Resend tag values do not
+accept colons:
+
+```json
+{
+  "type": "email.delivered",
+  "created_at": "2026-10-26T03:21:02.123456789Z",
+  "data": {
+    "email_id": "resend-message-42",
+    "tags": {
+      "correlation": "MnBtLXdlYjp2ZXJpZmljYXRpb246MDE5YjhmMTAtNmE3Yi03YzhkLTllMGYtMTIzNDU2Nzg5YWJj"
+    }
+  }
+}
+```
+
+Required fields are a non-empty `data.email_id` and RFC3339 `created_at`.
+
 ## Relay contract
 
 The correlation tag's origin must match `ACCEPT_ORIGIN`. `delivered` maps to
@@ -154,14 +182,14 @@ Required:
 
 - `MAILPACE_PUBLIC_KEY_B64`: base64 Ed25519 public key.
 - `MAILEROO_WEBHOOK_SECRET`: shared secret for Maileroo HMAC signatures.
+- `RESEND_WEBHOOK_SECRET`: signing secret for Resend Svix signatures.
 - `ACCEPT_ORIGIN`: the correlation-tag origin accepted by this instance.
 - `TARGET_URL`: absolute HTTP or HTTPS delivery endpoint, without credentials.
 - `TARGET_BEARER_AUTH_TOKEN`: bearer token sent to the target.
 - `OTEL_EXPORTER_OTLP_ENDPOINT`: for example `http://10.10.0.141:4318`.
 
 The MailPace public key is non-secret configuration. The target bearer token
-and Maileroo shared secret require secret storage and masked environment
-reporting.
+and ESP shared secrets require secret storage and masked environment reporting.
 
 Defaults: `OTEL_ENABLED=false`,
 `OTEL_SERVICE_NAME=infra-mail-delivery-relay`, `PORT=8080`, and
@@ -179,9 +207,9 @@ Named webhook events are `mail.webhook.received`, `mail.webhook.ignored`, and
 `mail.delivery.ignored`, `mail.delivery.rejected`, and `mail.delivery.failed`.
 Logs carry opaque handles only, never recipients, content, credentials, or
 unrelated tags. OTLP logs ship to the `apps` stream with trace correlation;
-webhook root spans are named `POST /webhooks/mailpace` or
-`POST /webhooks/maileroo`, and downstream attempts are CLIENT spans named
-`mail.delivery.forward`.
+webhook root spans are named `POST /webhooks/mailpace`,
+`POST /webhooks/maileroo`, or `POST /webhooks/resend`. Downstream attempts are
+CLIENT spans named `mail.delivery.forward`.
 
 Inbound W3C baggage on webhook requests is extracted, reduced to the
 validated e2e entries `e2e.suite` (a lowercase slug) and `e2e.run_id` (a

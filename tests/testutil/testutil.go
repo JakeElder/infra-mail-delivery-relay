@@ -35,6 +35,7 @@ func ValidEnv() map[string]string {
 	return map[string]string{
 		"MAILPACE_PUBLIC_KEY_B64":     base64.StdEncoding.EncodeToString(PublicKey()),
 		"MAILEROO_WEBHOOK_SECRET":     "maileroo-secret",
+		"RESEND_WEBHOOK_SECRET":       "whsec_dGVzdC1zZWNyZXQ=",
 		"ACCEPT_ORIGIN":               "2pm-web",
 		"TARGET_URL":                  "http://x-2pm-web:8081/api/email-events",
 		"TARGET_BEARER_AUTH_TOKEN":    "test-token",
@@ -86,6 +87,28 @@ func MailPaceBody(t testing.TB, event string) string {
 			"textbody":   "private text",
 			"message_id": "<provider-42@mailer.mailpace.com>",
 			"tags":       []string{CorrelationTag, "other"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
+func ResendBody(t testing.TB, event string) string {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{
+		"type":       event,
+		"created_at": "2026-10-26T03:21:02.123456789Z",
+		"data": map[string]any{
+			"email_id": "resend-message-42",
+			"from":     "sender@example.com",
+			"to":       []string{"recipient@example.com"},
+			"subject":  "private subject",
+			"tags": map[string]string{
+				"correlation": base64.RawURLEncoding.EncodeToString([]byte(CorrelationTag)),
+				"other":       "unrelated",
+			},
 		},
 	})
 	if err != nil {

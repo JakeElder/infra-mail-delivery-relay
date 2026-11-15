@@ -15,6 +15,7 @@ import (
 	"infra-mail-delivery-relay/internal/logging"
 	"infra-mail-delivery-relay/internal/maileroo"
 	"infra-mail-delivery-relay/internal/mailpace"
+	"infra-mail-delivery-relay/internal/resend"
 	"infra-mail-delivery-relay/internal/telemetry"
 	"infra-mail-delivery-relay/internal/webhook"
 )
@@ -51,6 +52,9 @@ func run(args []string) int {
 		},
 		"maileroo": {
 			Provider: maileroo.New(settings.MailerooWebhookSecret), SuccessStatus: http.StatusOK,
+		},
+		"resend": {
+			Provider: resend.New(settings.ResendWebhookSecret), SuccessStatus: http.StatusOK,
 		},
 	}
 	deliveryBroker := broker.New(broker.Deps{Target: settings.Target})

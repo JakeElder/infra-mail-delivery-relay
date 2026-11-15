@@ -28,6 +28,9 @@ func TestEvaluateEnvDefaultsAndReporting(t *testing.T) {
 	if len(settings.MailPacePublicKey) != ed25519.PublicKeySize {
 		t.Fatal("public key was not decoded")
 	}
+	if settings.ResendWebhookSecret != testutil.ValidEnv()["RESEND_WEBHOOK_SECRET"] {
+		t.Fatal("Resend webhook secret was not loaded")
+	}
 	if got := report.Rows[0].Display; got != testutil.ValidEnv()["MAILPACE_PUBLIC_KEY_B64"] {
 		t.Fatalf("public key was not reported as plain configuration: %q", got)
 	}
@@ -41,6 +44,9 @@ func TestEvaluateEnvDefaultsAndReporting(t *testing.T) {
 	if byKey["MAILEROO_WEBHOOK_SECRET"].Display != "[set, 15 chars]" {
 		t.Fatalf("Maileroo secret was not masked: %+v", byKey["MAILEROO_WEBHOOK_SECRET"])
 	}
+	if byKey["RESEND_WEBHOOK_SECRET"].Display == testutil.ValidEnv()["RESEND_WEBHOOK_SECRET"] {
+		t.Fatal("Resend secret was not masked")
+	}
 	if byKey["OTEL_ENABLED"].Source != config.SourceDefault ||
 		byKey["OTEL_SERVICE_NAME"].Source != config.SourceDefault {
 		t.Fatal("default sources were not reported")
@@ -53,8 +59,8 @@ func TestEvaluateEnvReportsAllFailuresAndDefaults(t *testing.T) {
 		"PORT":                    "70000",
 		"LOG_LEVEL":               "verbose",
 	}))
-	if report.OK() || len(report.Errors) != 8 {
-		t.Fatalf("expected eight errors including missing target configuration: %v", report.Errors)
+	if report.OK() || len(report.Errors) != 9 {
+		t.Fatalf("expected nine errors including missing target configuration: %v", report.Errors)
 	}
 	byKey := make(map[string]config.EnvReportRow)
 	for _, row := range report.Rows {
