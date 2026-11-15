@@ -214,7 +214,8 @@ CLIENT spans named `mail.delivery.forward`.
 OTLP metrics are `mail.webhook.events`, `mail.webhook.rejected`, and
 `mail.delivery.outcomes`. Labels are bounded to ESP, target, result, reason,
 and allowlisted app/message-kind dimensions parsed from the correlation tag.
-Correlation IDs never become metric labels.
+Correlation IDs never become metric labels. Counters use cumulative
+temporality for PromQL rates.
 
 Inbound W3C baggage on webhook requests is extracted, reduced to the
 validated e2e entries `e2e.suite` (a lowercase slug) and `e2e.run_id` (a
