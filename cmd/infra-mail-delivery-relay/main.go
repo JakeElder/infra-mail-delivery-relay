@@ -42,10 +42,16 @@ func run(args []string) int {
 		return 1
 	}
 	if settings.OTELEnabled {
-		logger.Info("otel traces enabled", "endpoint", settings.OTELExporterEndpoint)
+		logger.Info("otel traces and metrics enabled", "endpoint", settings.OTELExporterEndpoint)
 	}
 	logger.Info("starting", "port", settings.Port, "env", logging.EnvReportValue(report))
 
+	mailMetrics, err := webhook.NewMetrics(telemetryProviders.Meter)
+	if err != nil {
+		logger.Error("metrics initialization failed")
+		_ = telemetryProviders.Shutdown(context.Background())
+		return 1
+	}
 	routes := map[string]webhook.ProviderRoute{
 		"mailpace": {
 			Provider: mailpace.New(settings.MailPacePublicKey), SuccessStatus: http.StatusNoContent,
@@ -60,7 +66,7 @@ func run(args []string) int {
 	deliveryBroker := broker.New(broker.Deps{Target: settings.Target})
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", settings.Port),
-		Handler:           webhook.NewServer(routes, deliveryBroker, logger),
+		Handler:           webhook.NewServer(routes, deliveryBroker, logger, mailMetrics),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

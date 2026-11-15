@@ -46,11 +46,13 @@ var events = struct {
 }
 
 type webhookReceivedPayload struct {
-	esp       string
-	kind      EmailKind
-	messageID string
-	tag       string
-	at        time.Time
+	esp         string
+	kind        EmailKind
+	messageID   string
+	tag         string
+	app         string
+	messageKind string
+	at          time.Time
 }
 
 func (p webhookReceivedPayload) Attrs() []slog.Attr {
@@ -58,6 +60,8 @@ func (p webhookReceivedPayload) Attrs() []slog.Attr {
 		slog.String("esp", p.esp),
 		slog.String("kind", string(p.kind)),
 		slog.String("messageId", p.messageID),
+		slog.String("app", p.app),
+		slog.String("messageKind", p.messageKind),
 		slog.String("at", p.at.Format(time.RFC3339Nano)),
 	}
 	if p.tag != "" {
@@ -93,17 +97,23 @@ func (p webhookRejectedPayload) Attrs() []slog.Attr {
 }
 
 type deliveryPayload struct {
-	target   string
-	kind     EmailKind
-	tag      string
-	reason   string
-	cause    string
-	attempts int
-	status   int
+	target      string
+	kind        EmailKind
+	tag         string
+	app         string
+	messageKind string
+	reason      string
+	cause       string
+	attempts    int
+	status      int
 }
 
 func (p deliveryPayload) Attrs() []slog.Attr {
-	attrs := []slog.Attr{slog.String("kind", string(p.kind))}
+	attrs := []slog.Attr{
+		slog.String("kind", string(p.kind)),
+		slog.String("app", p.app),
+		slog.String("messageKind", p.messageKind),
+	}
 	if p.target != "" {
 		attrs = append(attrs, slog.String("target", p.target))
 	}

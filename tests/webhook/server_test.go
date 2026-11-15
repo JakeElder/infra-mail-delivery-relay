@@ -55,7 +55,7 @@ func newTestServerWithBroker(t *testing.T, broker webhook.Broker) (http.Handler,
 	routes := map[string]webhook.ProviderRoute{
 		"mailpace": {Provider: mailpace.New(publicKey), SuccessStatus: http.StatusNoContent},
 	}
-	return webhook.NewServer(routes, broker, logger), privateKey, &output
+	return webhook.NewServer(routes, broker, logger, nil), privateKey, &output
 }
 
 func TestWebhookAcceptsSupportedEvents(t *testing.T) {
@@ -86,6 +86,8 @@ func TestWebhookAcceptsSupportedEvents(t *testing.T) {
 				`kind: "` + test.kind + `"`,
 				`messageId: "<provider-42@mailer.mailpace.com>"`,
 				`tag: "` + testutil.CorrelationTag + `"`,
+				`app: "2pm-web"`,
+				`messageKind: "verification"`,
 			} {
 				if !strings.Contains(logs, want) {
 					t.Fatalf("logs missing %q:\n%s", want, logs)
@@ -173,6 +175,7 @@ func TestWebhookBrokerOutcomeContract(t *testing.T) {
 			for _, want := range []string{
 				`event.name: "` + test.event + `"`,
 				`target: "2pm-web"`, `kind: "delivered"`,
+				`app: "2pm-web"`, `messageKind: "verification"`,
 				`tag: "` + testutil.CorrelationTag + `"`, "attempts: 1", "status: 404",
 			} {
 				if !strings.Contains(logs, want) {
@@ -222,7 +225,7 @@ func TestMailerooWebhook(t *testing.T) {
 	routes := map[string]webhook.ProviderRoute{
 		"maileroo": {Provider: maileroo.New("test-secret"), SuccessStatus: http.StatusOK},
 	}
-	handler := webhook.NewServer(routes, deliveryBroker, logger)
+	handler := webhook.NewServer(routes, deliveryBroker, logger, nil)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, testutil.SignedMailerooWebhookRequest(
 		t, "test-secret", testutil.MailerooBody(t, "delivered"),

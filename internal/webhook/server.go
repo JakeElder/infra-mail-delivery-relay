@@ -24,13 +24,18 @@ type ProviderRoute struct {
 	SuccessStatus int
 }
 
-func NewServer(routes map[string]ProviderRoute, broker Broker, logger *slog.Logger) http.Handler {
+func NewServer(
+	routes map[string]ProviderRoute,
+	broker Broker,
+	logger *slog.Logger,
+	recorder *Metrics,
+) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", health)
 	mux.HandleFunc("GET /readyz", health)
 	for esp, route := range routes {
 		mux.Handle("POST /webhooks/"+esp,
-			webhookTrace(esp, newProviderHandler(esp, route, broker, logger)),
+			webhookTrace(esp, newProviderHandler(esp, route, broker, logger, recorder)),
 		)
 	}
 	return mux
@@ -41,15 +46,16 @@ func newProviderHandler(
 	route ProviderRoute,
 	broker Broker,
 	logger *slog.Logger,
+	recorder *Metrics,
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBody))
 		if err != nil {
-			rejectWebhook(r, logger, w, esp, "invalid_payload", http.StatusBadRequest)
+			rejectWebhook(r, logger, w, esp, "invalid_payload", http.StatusBadRequest, recorder)
 			return
 		}
 		if err := route.Provider.Verify(r.Header, body); err != nil {
-			rejectWebhook(r, logger, w, esp, "invalid_signature", http.StatusUnauthorized)
+			rejectWebhook(r, logger, w, esp, "invalid_signature", http.StatusUnauthorized, recorder)
 			return
 		}
 		event, err := route.Provider.Normalize(body)
@@ -62,27 +68,36 @@ func newProviderHandler(
 				w.WriteHeader(route.SuccessStatus)
 				return
 			}
-			rejectWebhook(r, logger, w, esp, "invalid_payload", http.StatusBadRequest)
+			rejectWebhook(r, logger, w, esp, "invalid_payload", http.StatusBadRequest, recorder)
 			return
 		}
+		app, messageKind := correlationDimensions(event.Tag)
 		span := trace.SpanFromContext(r.Context())
 		span.SetAttributes(
 			attribute.String("mail.event.kind", string(event.Kind)),
 			attribute.String("mail.message.id", event.MessageID),
+			attribute.String("mail.app", app),
+			attribute.String("mail.message.kind", messageKind),
 		)
 		tag := ""
 		if event.Tag != nil {
 			tag = event.Tag.Raw
 		}
 		logging.Emit(r.Context(), logger, events.mailWebhookReceived, webhookReceivedPayload{
-			esp: esp, kind: event.Kind, messageID: event.MessageID, tag: tag, at: event.At,
+			esp: esp, kind: event.Kind, messageID: event.MessageID, tag: tag,
+			app: app, messageKind: messageKind, at: event.At,
 		})
+		recorder.received(r.Context(), esp, app, messageKind, event.Kind)
 		result := broker.Forward(r.Context(), event)
 		payload := deliveryPayload{
 			target: result.Target, kind: event.Kind, tag: tag,
+			app: app, messageKind: messageKind,
 			reason: result.Reason, cause: result.Cause,
 			attempts: result.Attempts, status: result.Status,
 		}
+		recorder.delivery(
+			r.Context(), app, messageKind, result.Target, event.Kind, result.Outcome,
+		)
 		switch result.Outcome {
 		case BrokerForwarded:
 			logging.Emit(r.Context(), logger, events.mailDeliveryForwarded, payload)
@@ -111,7 +126,9 @@ func rejectWebhook(
 	esp string,
 	reason string,
 	status int,
+	recorder *Metrics,
 ) {
+	recorder.rejected(r.Context(), esp, reason)
 	logging.Emit(r.Context(), logger, events.mailWebhookRejected, webhookRejectedPayload{
 		esp: esp, reason: reason,
 	})

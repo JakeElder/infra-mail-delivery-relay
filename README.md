@@ -211,6 +211,11 @@ webhook root spans are named `POST /webhooks/mailpace`,
 `POST /webhooks/maileroo`, or `POST /webhooks/resend`. Downstream attempts are
 CLIENT spans named `mail.delivery.forward`.
 
+OTLP metrics are `mail.webhook.events`, `mail.webhook.rejected`, and
+`mail.delivery.outcomes`. Labels are bounded to ESP, target, result, reason,
+and allowlisted app/message-kind dimensions parsed from the correlation tag.
+Correlation IDs never become metric labels.
+
 Inbound W3C baggage on webhook requests is extracted, reduced to the
 validated e2e entries `e2e.suite` (a lowercase slug) and `e2e.run_id` (a
 UUID), and re-injected toward the owned delivery target; arbitrary inbound
