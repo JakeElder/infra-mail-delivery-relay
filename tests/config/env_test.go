@@ -78,8 +78,8 @@ func TestEvaluateEnvReportsAllFailuresAndDefaults(t *testing.T) {
 		"PORT":                    "70000",
 		"LOG_LEVEL":               "verbose",
 	}))
-	if report.OK() || len(report.Errors) != 9 {
-		t.Fatalf("expected nine errors including missing target configuration: %v", report.Errors)
+	if report.OK() || len(report.Errors) != 10 {
+		t.Fatalf("expected ten errors including missing target configuration: %v", report.Errors)
 	}
 	byKey := make(map[string]config.EnvReportRow)
 	for _, row := range report.Rows {
@@ -108,9 +108,10 @@ func TestEvaluateEnvRejectsCredentialedTargetURL(t *testing.T) {
 func TestEvaluateEnvRejectsInvalidKeyLengthAndEndpoint(t *testing.T) {
 	values := testutil.ValidEnv()
 	values["MAILPACE_PUBLIC_KEY_B64"] = "YQ=="
+	values["KING_SMTP_PUBLIC_KEY_PEM"] = "not-pem"
 	values["OTEL_EXPORTER_OTLP_ENDPOINT"] = "file:///tmp/socket"
 	_, report := config.Evaluate(testutil.Lookup(values))
-	if len(report.Errors) != 2 {
+	if len(report.Errors) != 3 {
 		t.Fatalf("expected key and endpoint errors: %v", report.Errors)
 	}
 }

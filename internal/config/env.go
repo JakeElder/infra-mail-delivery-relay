@@ -2,7 +2,10 @@ package config
 
 import (
 	"crypto/ed25519"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +28,7 @@ const DefaultTraceDomainPrefix = "2pm-trace"
 
 type Config struct {
 	MailPacePublicKey     ed25519.PublicKey
+	KingSMTPPublicKey     *rsa.PublicKey
 	MailerooWebhookSecret string
 	ResendWebhookSecret   string
 	Target                Target
@@ -116,8 +120,28 @@ func parsePublicKey(value string) (any, error) {
 	return ed25519.PublicKey(key), nil
 }
 
+func parseRSAPublicKey(value string) (any, error) {
+	block, _ := pem.Decode([]byte(value))
+	if block == nil {
+		return nil, errors.New("expected a PEM-encoded RSA public key")
+	}
+	if key, err := x509.ParsePKCS1PublicKey(block.Bytes); err == nil {
+		return key, nil
+	}
+	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return nil, errors.New("expected a PEM-encoded RSA public key")
+	}
+	key, ok := parsed.(*rsa.PublicKey)
+	if !ok {
+		return nil, errors.New("expected a PEM-encoded RSA public key")
+	}
+	return key, nil
+}
+
 var envSpecs = []envSpec{
 	{key: "MAILPACE_PUBLIC_KEY_B64", required: true, parse: parsePublicKey},
+	{key: "KING_SMTP_PUBLIC_KEY_PEM", required: true, parse: parseRSAPublicKey},
 	{key: "MAILEROO_WEBHOOK_SECRET", required: true, mask: maskToken, parse: parseString},
 	{key: "RESEND_WEBHOOK_SECRET", required: true, mask: maskToken, parse: parseString},
 	{key: "ACCEPT_ORIGIN", required: true, parse: parseString},
@@ -194,6 +218,7 @@ func Evaluate(lookup Lookup) (Config, EnvReport) {
 	}
 	return Config{
 		MailPacePublicKey:     values["MAILPACE_PUBLIC_KEY_B64"].(ed25519.PublicKey),
+		KingSMTPPublicKey:     values["KING_SMTP_PUBLIC_KEY_PEM"].(*rsa.PublicKey),
 		MailerooWebhookSecret: values["MAILEROO_WEBHOOK_SECRET"].(string),
 		ResendWebhookSecret:   values["RESEND_WEBHOOK_SECRET"].(string),
 		Target: Target{

@@ -1,6 +1,7 @@
 # infra-mail-delivery-relay
 
-MailPace, ESP double, Maileroo, and Resend webhook ingress and delivery relay.
+MailPace, ESP double, Maileroo, Resend, and KingSMTP webhook ingress and
+delivery relay.
 Each instance normalizes payloads and forwards terminal events for one origin
 to one target. Real-provider routes verify signatures; the ClusterIP-only ESP
 double route is unsigned. The service does not decode recipients or change
@@ -8,16 +9,16 @@ suppression state.
 
 ## Accepted hooks
 
-| MailPace / ESP double event | Maileroo event       | Resend event                                        | Normalized kind |
-| --------------------------- | -------------------- | --------------------------------------------------- | --------------- |
-| `email.queued`              | `accepted`           | `email.sent`                                        | `queued`        |
-| `email.delivered`           | `delivered`          | `email.delivered`                                   | `delivered`     |
-| `email.deferred`            | `deferred`           | `email.delivery_delayed`                            | `deferred`      |
-| `email.bounced`             | `rejected`, `failed` | `email.bounced`, `email.failed`, `email.suppressed` | `bounced`       |
-| `email.spam`                | `complained`         | `email.complained`                                  | `spam`          |
+| MailPace / ESP double event | Maileroo event       | Resend event                                        | KingSMTP event                          | Normalized kind |
+| --------------------------- | -------------------- | --------------------------------------------------- | --------------------------------------- | --------------- |
+| `email.queued`              | `accepted`           | `email.sent`                                        | -                                       | `queued`        |
+| `email.delivered`           | `delivered`          | `email.delivered`                                   | `MessageSent`                           | `delivered`     |
+| `email.deferred`            | `deferred`           | `email.delivery_delayed`                            | `MessageDelayed`, `MessageHeld`         | `deferred`      |
+| `email.bounced`             | `rejected`, `failed` | `email.bounced`, `email.failed`, `email.suppressed` | `MessageDeliveryFailed`, `MessageBounced` | `bounced`       |
+| `email.spam`                | `complained`         | `email.complained`                                  | -                                       | `spam`          |
 
 Other events are ignored. MailPace and ESP double acknowledge them with 204;
-Maileroo and Resend use 200.
+Maileroo, Resend, and KingSMTP use 200.
 
 ## Endpoint
 
@@ -38,6 +39,10 @@ Content-Type: application/json
 svix-id: <event identifier>
 svix-timestamp: <Unix seconds>
 svix-signature: <Svix HMAC-SHA256 signature>
+
+POST /webhooks/kingsmtp
+Content-Type: application/json
+X-Postal-Signature: <base64 RSA-SHA1 signature>
 ```
 
 The ESP double route accepts unsigned requests only from the private network;
@@ -47,13 +52,15 @@ cover the exact raw request body.
 domain. Maileroo uses HMAC-SHA256 with `MAILEROO_WEBHOOK_SECRET`. Resend uses
 `RESEND_WEBHOOK_SECRET` to verify the Svix signed content, which binds the
 event ID and timestamp to the raw body; timestamps older than five minutes are
-rejected.
+rejected. KingSMTP signs the exact raw request body with RSA-SHA1 (PKCS#1
+v1.5); `KING_SMTP_PUBLIC_KEY_PEM` is the PEM public key shown in the KingSMTP
+dashboard under Webhooks.
 
 | Condition                                        | Response                                     |
 | ------------------------------------------------ | -------------------------------------------- |
-| Supported event, ignored or accepted downstream  | 204 MailPace/ESP double, 200 Maileroo/Resend |
+| Supported event, ignored or accepted downstream  | 204 MailPace/ESP double, 200 others          |
 | Supported event whose downstream delivery fails  | 503                                          |
-| Unsupported event                                | 204 MailPace/ESP double, 200 Maileroo/Resend |
+| Unsupported event                                | 204 MailPace/ESP double, 200 others          |
 | Signed malformed JSON or invalid required fields | 400                                          |
 | Missing or incorrect real-provider signature     | 401                                          |
 | Wrong method                                     | 405                                          |
@@ -133,6 +140,28 @@ accept colons:
 
 Required fields are a non-empty `data.email_id` and RFC3339 `created_at`.
 
+KingSMTP wraps the event in `{event, timestamp, payload}`; `timestamp` is Unix
+seconds with a fractional part. The message carries a single `tag`, which the
+producer sets to the raw correlation tag:
+
+```json
+{
+  "event": "MessageSent",
+  "timestamp": 1792984862.12,
+  "payload": {
+    "message": {
+      "id": 42,
+      "message_id": "<provider-42@kingmailer.org>",
+      "tag": "2pm-web:verification:019b8f10-6a7b-7c8d-9e0f-123456789abc"
+    }
+  }
+}
+```
+
+Required fields are a positive integer `payload.message.id`, a non-empty
+`payload.message.message_id`, and a positive `timestamp`. The tag is optional
+and uses the same `origin:kind:id` contract as MailPace.
+
 ## Relay contract
 
 The correlation tag's origin must match `ACCEPT_ORIGIN`. `delivered` maps to
@@ -190,6 +219,7 @@ Required:
 - `MAILPACE_PUBLIC_KEY_B64`: base64 Ed25519 public key.
 - `MAILEROO_WEBHOOK_SECRET`: shared secret for Maileroo HMAC signatures.
 - `RESEND_WEBHOOK_SECRET`: signing secret for Resend Svix signatures.
+- `KING_SMTP_PUBLIC_KEY_PEM`: PEM RSA public key for KingSMTP signatures.
 - `ACCEPT_ORIGIN`: the correlation-tag origin accepted by this instance.
 - `TARGET_URL`: absolute HTTP or HTTPS delivery endpoint, without credentials.
 - `TARGET_BEARER_AUTH_TOKEN`: bearer token sent to the target.
@@ -216,7 +246,7 @@ Named webhook events are `mail.webhook.received`, `mail.webhook.ignored`, and
 Logs carry opaque handles only, never recipients, content, credentials, or
 unrelated tags. OTLP logs ship to the `apps` stream with trace correlation;
 webhook root spans are named `POST /webhooks/mailpace`,
-`POST /webhooks/maileroo`, or `POST /webhooks/resend`. Successfully normalized
+`POST /webhooks/maileroo`, `POST /webhooks/resend`, or `POST /webhooks/kingsmtp`. Successfully normalized
 webhook roots carry `telemetry.class=mail` and `telemetry.sample.bucket`. The
 bucket hashes the normalized correlation ID with the configured trace domain
 prefix, or the root trace ID when no valid correlation tag is available. The

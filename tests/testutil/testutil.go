@@ -1,8 +1,11 @@
 package testutil
 
 import (
+	"crypto"
 	"crypto/ed25519"
 	"crypto/hmac"
+	"crypto/rsa"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -15,6 +18,17 @@ import (
 )
 
 const CorrelationTag = "2pm-web:verification:019b8f10-6a7b-7c8d-9e0f-123456789abc"
+
+const KingSMTPTestPublicKeyPEM = `-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv5P8S6Ja/vQPGbHS5tDr
+tyaWKlMWB1u3tDDFYSs0Q4DkoeJo6qA5jsaP6rRtBbfk/Y2aHDHycpNHvqzMEYKY
+15CnU9TmnqLKEFeYL/cntuJwEVDJ9P/USwyL6TjPVw8noMe7Z6Nt1jSZUkkh3x0U
+soKx3u622/ydalV4SSGxoWnXkERlr/taOGPhPsavqdNPqq08nFJmpwl2/y32AKHz
+kV4GF3o2zKux7eviDMRUGHakrjw1/ySRZ5ZTk5ccJ4ZMU7lqcSk1m6i9/w8wz/86
+Tdoct2QJCMdhBvafjtbPeF13pSFFVTo6OckoTsYLkDL0dGxhMKTA42MD6Mc3q792
+rwIDAQAB
+-----END PUBLIC KEY-----
+`
 
 type TraceBucketFixture struct {
 	Name         string
@@ -68,6 +82,7 @@ func PublicKey() ed25519.PublicKey {
 func ValidEnv() map[string]string {
 	return map[string]string{
 		"MAILPACE_PUBLIC_KEY_B64":     base64.StdEncoding.EncodeToString(PublicKey()),
+		"KING_SMTP_PUBLIC_KEY_PEM":    KingSMTPTestPublicKeyPEM,
 		"MAILEROO_WEBHOOK_SECRET":     "maileroo-secret",
 		"RESEND_WEBHOOK_SECRET":       "whsec_dGVzdC1zZWNyZXQ=",
 		"ACCEPT_ORIGIN":               "2pm-web",
@@ -102,6 +117,49 @@ func SignedMailerooWebhookRequest(
 	req.Header.Set("X-Maileroo-Signature", hex.EncodeToString(mac.Sum(nil)))
 	req.Header.Set("Content-Type", "application/json")
 	return req
+}
+
+func SignedKingSMTPWebhookRequest(
+	t testing.TB,
+	privateKey *rsa.PrivateKey,
+	body string,
+) *http.Request {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/kingsmtp", strings.NewReader(body))
+	digest := sha1.Sum([]byte(body))
+	signature, err := rsa.SignPKCS1v15(nil, privateKey, crypto.SHA1, digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Postal-Signature", base64.StdEncoding.EncodeToString(signature))
+	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
+func KingSMTPBody(t testing.TB, event string) string {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{
+		"event":     event,
+		"timestamp": 1792984862.12,
+		"uuid":      "event-uuid-42",
+		"payload": map[string]any{
+			"message": map[string]any{
+				"id":         42,
+				"token":      "message-token-42",
+				"message_id": "<provider-42@kingmailer.org>",
+				"to":         "recipient@example.com",
+				"from":       "sender@example.com",
+				"subject":    "private subject",
+				"tag":        CorrelationTag,
+			},
+			"status":  "HardFail",
+			"details": "private provider response",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
 }
 
 func MailPaceBody(t testing.TB, event string) string {

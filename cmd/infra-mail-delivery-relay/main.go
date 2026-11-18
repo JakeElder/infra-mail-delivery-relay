@@ -13,6 +13,7 @@ import (
 	"infra-mail-delivery-relay/internal/broker"
 	"infra-mail-delivery-relay/internal/config"
 	"infra-mail-delivery-relay/internal/espdouble"
+	"infra-mail-delivery-relay/internal/kingsmtp"
 	"infra-mail-delivery-relay/internal/logging"
 	"infra-mail-delivery-relay/internal/maileroo"
 	"infra-mail-delivery-relay/internal/mailpace"
@@ -62,6 +63,9 @@ func run(args []string) int {
 		},
 		"maileroo": {
 			Provider: maileroo.New(settings.MailerooWebhookSecret), SuccessStatus: http.StatusOK,
+		},
+		"kingsmtp": {
+			Provider: kingsmtp.New(settings.KingSMTPPublicKey), SuccessStatus: http.StatusOK,
 		},
 		"resend": {
 			Provider: resend.New(settings.ResendWebhookSecret), SuccessStatus: http.StatusOK,
