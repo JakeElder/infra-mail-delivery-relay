@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"infra-mail-delivery-relay/internal/config"
 	"infra-mail-delivery-relay/internal/mailpace"
 	"infra-mail-delivery-relay/internal/webhook"
 	"infra-mail-delivery-relay/tests/testutil"
@@ -38,7 +39,7 @@ func TestWebhookMetricsUseBoundedDimensions(t *testing.T) {
 		return webhook.BrokerResult{Target: "2pm-web", Outcome: webhook.BrokerForwarded}
 	})
 	handler := webhook.NewServer(routes, deliveryBroker,
-		slog.New(slog.NewTextHandler(io.Discard, nil)), recorder)
+		slog.New(slog.NewTextHandler(io.Discard, nil)), recorder, config.DefaultTraceDomainPrefix)
 
 	body := testutil.MailPaceBody(t, "email.delivered")
 	response := httptest.NewRecorder()

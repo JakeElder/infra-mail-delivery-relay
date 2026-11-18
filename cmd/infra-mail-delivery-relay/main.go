@@ -65,8 +65,10 @@ func run(args []string) int {
 	}
 	deliveryBroker := broker.New(broker.Deps{Target: settings.Target})
 	server := &http.Server{
-		Addr:              fmt.Sprintf(":%d", settings.Port),
-		Handler:           webhook.NewServer(routes, deliveryBroker, logger, mailMetrics),
+		Addr: fmt.Sprintf(":%d", settings.Port),
+		Handler: webhook.NewServer(
+			routes, deliveryBroker, logger, mailMetrics, settings.TraceDomainPrefix,
+		),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

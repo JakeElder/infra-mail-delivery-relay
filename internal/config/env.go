@@ -21,6 +21,8 @@ type Target struct {
 	Token  string
 }
 
+const DefaultTraceDomainPrefix = "2pm-trace"
+
 type Config struct {
 	MailPacePublicKey     ed25519.PublicKey
 	MailerooWebhookSecret string
@@ -29,6 +31,7 @@ type Config struct {
 	OTELEnabled           bool
 	OTELServiceName       string
 	OTELExporterEndpoint  string
+	TraceDomainPrefix     string
 	Port                  int
 	LogLevel              slog.Level
 }
@@ -124,6 +127,7 @@ var envSpecs = []envSpec{
 	{key: "OTEL_SERVICE_NAME", defaultValue: "infra-mail-delivery-relay", hasDefault: true, parse: parseString},
 	{key: "OTEL_EXPORTER_OTLP_ENDPOINT", required: true, parse: parseEndpoint},
 	{key: "OTEL_RESOURCE_ATTRIBUTES", defaultValue: "", hasDefault: true, parse: func(value string) (any, error) { return value, nil }},
+	{key: "TELEMETRY_TRACE_DOMAIN_PREFIX", defaultValue: DefaultTraceDomainPrefix, hasDefault: true, parse: parseString},
 	{key: "PORT", defaultValue: "8080", hasDefault: true, parse: parsePort},
 	{key: "LOG_LEVEL", defaultValue: "info", hasDefault: true, parse: parseLogLevel},
 }
@@ -200,6 +204,7 @@ func Evaluate(lookup Lookup) (Config, EnvReport) {
 		OTELEnabled:          values["OTEL_ENABLED"].(bool),
 		OTELServiceName:      values["OTEL_SERVICE_NAME"].(string),
 		OTELExporterEndpoint: values["OTEL_EXPORTER_OTLP_ENDPOINT"].(string),
+		TraceDomainPrefix:    values["TELEMETRY_TRACE_DOMAIN_PREFIX"].(string),
 		Port:                 values["PORT"].(int),
 		LogLevel:             values["LOG_LEVEL"].(slog.Level),
 	}, report

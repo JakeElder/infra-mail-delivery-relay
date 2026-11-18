@@ -3,6 +3,7 @@ package config_test
 import (
 	"bytes"
 	"crypto/ed25519"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ func TestEvaluateEnvDefaultsAndReporting(t *testing.T) {
 		t.Fatalf("unexpected errors: %v", report.Errors)
 	}
 	if settings.OTELEnabled || settings.OTELServiceName != "infra-mail-delivery-relay" ||
+		settings.TraceDomainPrefix != config.DefaultTraceDomainPrefix ||
 		settings.Port != 8080 || settings.LogLevel != slog.LevelInfo {
 		t.Fatalf("unexpected defaults: %+v", settings)
 	}
@@ -48,8 +50,25 @@ func TestEvaluateEnvDefaultsAndReporting(t *testing.T) {
 		t.Fatal("Resend secret was not masked")
 	}
 	if byKey["OTEL_ENABLED"].Source != config.SourceDefault ||
-		byKey["OTEL_SERVICE_NAME"].Source != config.SourceDefault {
+		byKey["OTEL_SERVICE_NAME"].Source != config.SourceDefault ||
+		byKey["TELEMETRY_TRACE_DOMAIN_PREFIX"].Source != config.SourceDefault {
 		t.Fatal("default sources were not reported")
+	}
+}
+
+func TestEvaluateEnvCustomTraceDomainPrefix(t *testing.T) {
+	values := testutil.ValidEnv()
+	values["TELEMETRY_TRACE_DOMAIN_PREFIX"] = "teller-trace"
+	settings, report := config.Evaluate(testutil.Lookup(values))
+	if !report.OK() || settings.TraceDomainPrefix != "teller-trace" {
+		t.Fatalf("custom trace domain prefix was not loaded: %+v, %v", settings, report.Errors)
+	}
+
+	values["TELEMETRY_TRACE_DOMAIN_PREFIX"] = " "
+	_, report = config.Evaluate(testutil.Lookup(values))
+	if len(report.Errors) != 1 ||
+		!strings.Contains(report.Errors[0], "TELEMETRY_TRACE_DOMAIN_PREFIX: must not be empty") {
+		t.Fatalf("unexpected empty prefix errors: %v", report.Errors)
 	}
 }
 
@@ -123,10 +142,15 @@ func TestRunCheckEnvStrictAndCI(t *testing.T) {
 func TestRenderEnvReportMatchesContract(t *testing.T) {
 	_, report := config.Evaluate(testutil.Lookup(map[string]string{}))
 	output := config.RenderEnvReport(report, false)
-	if !strings.Contains(output, "MAILPACE_PUBLIC_KEY_B64      missing  (not set)\n") {
+	width := len("TELEMETRY_TRACE_DOMAIN_PREFIX")
+	missing := fmt.Sprintf("%-*s  %-7s  %s\n",
+		width, "MAILPACE_PUBLIC_KEY_B64", config.SourceMissing, "(not set)")
+	if !strings.Contains(output, missing) {
 		t.Fatalf("unexpected report alignment:\n%s", output)
 	}
-	if !strings.Contains(output, "OTEL_SERVICE_NAME            default  infra-mail-delivery-relay\n") {
+	defaultRow := fmt.Sprintf("%-*s  %-7s  %s\n",
+		width, "OTEL_SERVICE_NAME", config.SourceDefault, "infra-mail-delivery-relay")
+	if !strings.Contains(output, defaultRow) {
 		t.Fatalf("unexpected default row:\n%s", output)
 	}
 }

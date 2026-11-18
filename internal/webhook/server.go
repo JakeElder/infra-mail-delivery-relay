@@ -9,6 +9,7 @@ import (
 
 	"infra-mail-delivery-relay/internal/e2ebaggage"
 	"infra-mail-delivery-relay/internal/logging"
+	"infra-mail-delivery-relay/internal/telemetry"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -29,13 +30,15 @@ func NewServer(
 	broker Broker,
 	logger *slog.Logger,
 	recorder *Metrics,
+	traceDomainPrefix string,
 ) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", health)
 	mux.HandleFunc("GET /readyz", health)
 	for esp, route := range routes {
 		mux.Handle("POST /webhooks/"+esp,
-			webhookTrace(esp, newProviderHandler(esp, route, broker, logger, recorder)),
+			webhookTrace(esp,
+				newProviderHandler(esp, route, broker, logger, recorder, traceDomainPrefix)),
 		)
 	}
 	return mux
@@ -47,6 +50,7 @@ func newProviderHandler(
 	broker Broker,
 	logger *slog.Logger,
 	recorder *Metrics,
+	traceDomainPrefix string,
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBody))
@@ -73,7 +77,17 @@ func newProviderHandler(
 		}
 		app, messageKind := correlationDimensions(event.Tag)
 		span := trace.SpanFromContext(r.Context())
+		stableID := ""
+		if traceID := span.SpanContext().TraceID(); traceID.IsValid() {
+			stableID = traceID.String()
+		}
+		if event.Tag != nil {
+			stableID = event.Tag.ID
+		}
 		span.SetAttributes(
+			attribute.String("telemetry.class", "mail"),
+			attribute.Int("telemetry.sample.bucket",
+				telemetry.TraceSampleBucket(traceDomainPrefix, stableID)),
 			attribute.String("mail.event.kind", string(event.Kind)),
 			attribute.String("mail.message.id", event.MessageID),
 			attribute.String("mail.app", app),

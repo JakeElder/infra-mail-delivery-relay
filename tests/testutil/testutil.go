@@ -16,6 +16,40 @@ import (
 
 const CorrelationTag = "2pm-web:verification:019b8f10-6a7b-7c8d-9e0f-123456789abc"
 
+type TraceBucketFixture struct {
+	Name         string
+	DomainPrefix string
+	StableID     string
+	Bucket       int
+}
+
+func TraceBucketFixtures() []TraceBucketFixture {
+	return []TraceBucketFixture{
+		{Name: "web empty", DomainPrefix: "2pm-web-trace", StableID: "", Bucket: 5665},
+		{
+			Name: "web session UUID", DomainPrefix: "2pm-web-trace",
+			StableID: "018f2f6c-8f8d-7b4e-9f4a-3e7a1f4d2c10", Bucket: 4876,
+		},
+		{
+			Name: "web correlation UUID", DomainPrefix: "2pm-web-trace",
+			StableID: "6f1c77a4-32a2-4f0b-bf51-4b8a2e5f9d00", Bucket: 4724,
+		},
+		{
+			Name: "web correlation tag", DomainPrefix: "2pm-web-trace",
+			StableID: "correlation-tag", Bucket: 9614,
+		},
+		{
+			Name: "web trace ID", DomainPrefix: "2pm-web-trace",
+			StableID: "4bf92f3577b34da6a225529e5d0ee3b0", Bucket: 2533,
+		},
+		{Name: "custom empty", DomainPrefix: "teller-trace", StableID: "", Bucket: 4443},
+		{
+			Name: "custom session UUID", DomainPrefix: "teller-trace",
+			StableID: "018f2f6c-8f8d-7b4e-9f4a-3e7a1f4d2c10", Bucket: 7654,
+		},
+	}
+}
+
 func Lookup(values map[string]string) func(string) (string, bool) {
 	return func(key string) (string, bool) {
 		value, ok := values[key]

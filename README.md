@@ -192,8 +192,9 @@ The MailPace public key is non-secret configuration. The target bearer token
 and ESP shared secrets require secret storage and masked environment reporting.
 
 Defaults: `OTEL_ENABLED=false`,
-`OTEL_SERVICE_NAME=infra-mail-delivery-relay`, `PORT=8080`, and
-`LOG_LEVEL=info`. `NODE_ENV=production` marks production telemetry.
+`OTEL_SERVICE_NAME=infra-mail-delivery-relay`,
+`TELEMETRY_TRACE_DOMAIN_PREFIX=2pm-trace`, `PORT=8080`, and `LOG_LEVEL=info`.
+`NODE_ENV=production` marks production telemetry.
 
 Inspect masked configuration with:
 
@@ -208,8 +209,12 @@ Named webhook events are `mail.webhook.received`, `mail.webhook.ignored`, and
 Logs carry opaque handles only, never recipients, content, credentials, or
 unrelated tags. OTLP logs ship to the `apps` stream with trace correlation;
 webhook root spans are named `POST /webhooks/mailpace`,
-`POST /webhooks/maileroo`, or `POST /webhooks/resend`. Downstream attempts are
-CLIENT spans named `mail.delivery.forward`.
+`POST /webhooks/maileroo`, or `POST /webhooks/resend`. Successfully normalized
+webhook roots carry `telemetry.class=mail` and `telemetry.sample.bucket`. The
+bucket hashes the normalized correlation ID with the configured trace domain
+prefix, or the root trace ID when no valid correlation tag is available. The
+2pm-web chart sets `2pm-web-trace` to match the producer. Downstream attempts
+are CLIENT spans named `mail.delivery.forward`.
 
 OTLP metrics are `mail.webhook.events`, `mail.webhook.rejected`, and
 `mail.delivery.outcomes`. Labels are bounded to ESP, target, result, reason,

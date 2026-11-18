@@ -19,6 +19,7 @@ import (
 	"infra-mail-delivery-relay/internal/logging"
 	"infra-mail-delivery-relay/internal/maileroo"
 	"infra-mail-delivery-relay/internal/mailpace"
+	"infra-mail-delivery-relay/internal/telemetry"
 	"infra-mail-delivery-relay/internal/webhook"
 	"infra-mail-delivery-relay/tests/testutil"
 
@@ -46,6 +47,15 @@ func newTestServer(t *testing.T) (http.Handler, ed25519.PrivateKey, *bytes.Buffe
 
 func newTestServerWithBroker(t *testing.T, broker webhook.Broker) (http.Handler, ed25519.PrivateKey, *bytes.Buffer) {
 	t.Helper()
+	return newTestServerWithBrokerAndPrefix(t, broker, config.DefaultTraceDomainPrefix)
+}
+
+func newTestServerWithBrokerAndPrefix(
+	t *testing.T,
+	broker webhook.Broker,
+	traceDomainPrefix string,
+) (http.Handler, ed25519.PrivateKey, *bytes.Buffer) {
+	t.Helper()
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +65,7 @@ func newTestServerWithBroker(t *testing.T, broker webhook.Broker) (http.Handler,
 	routes := map[string]webhook.ProviderRoute{
 		"mailpace": {Provider: mailpace.New(publicKey), SuccessStatus: http.StatusNoContent},
 	}
-	return webhook.NewServer(routes, broker, logger, nil), privateKey, &output
+	return webhook.NewServer(routes, broker, logger, nil, traceDomainPrefix), privateKey, &output
 }
 
 func TestWebhookAcceptsSupportedEvents(t *testing.T) {
@@ -225,7 +235,9 @@ func TestMailerooWebhook(t *testing.T) {
 	routes := map[string]webhook.ProviderRoute{
 		"maileroo": {Provider: maileroo.New("test-secret"), SuccessStatus: http.StatusOK},
 	}
-	handler := webhook.NewServer(routes, deliveryBroker, logger, nil)
+	handler := webhook.NewServer(
+		routes, deliveryBroker, logger, nil, config.DefaultTraceDomainPrefix,
+	)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, testutil.SignedMailerooWebhookRequest(
 		t, "test-secret", testutil.MailerooBody(t, "delivered"),
@@ -359,6 +371,82 @@ func TestWebhookRootSpanUsesHTTPRoute(t *testing.T) {
 		attributes["http.route"].AsString() != "/webhooks/mailpace" ||
 		attributes["http.response.status_code"].AsInt64() != http.StatusNoContent {
 		t.Fatalf("unexpected HTTP attributes: %+v", attributes)
+	}
+	tag := webhook.SelectCorrelationTag([]string{testutil.CorrelationTag})
+	if tag == nil {
+		t.Fatal("test correlation tag is invalid")
+	}
+	wantBucket := telemetry.TraceSampleBucket(config.DefaultTraceDomainPrefix, tag.ID)
+	if attributes["telemetry.class"].AsString() != "mail" ||
+		attributes["telemetry.sample.bucket"].AsInt64() != int64(wantBucket) {
+		t.Fatalf("unexpected sampling attributes: %+v", attributes)
+	}
+}
+
+func TestWebhookRootSpanSamplingFallbackAndCustomPrefix(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		tags         []string
+		domainPrefix string
+		useTag       bool
+	}{
+		{name: "missing tag", domainPrefix: config.DefaultTraceDomainPrefix},
+		{
+			name: "invalid tag", tags: []string{"invalid"},
+			domainPrefix: config.DefaultTraceDomainPrefix,
+		},
+		{
+			name: "custom prefix", tags: []string{testutil.CorrelationTag},
+			domainPrefix: "teller-trace", useTag: true,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			exporter := tracetest.NewInMemoryExporter()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+			oldProvider := otel.GetTracerProvider()
+			otel.SetTracerProvider(provider)
+			defer func() {
+				otel.SetTracerProvider(oldProvider)
+				_ = provider.Shutdown(context.Background())
+			}()
+
+			handler, privateKey, _ := newTestServerWithBrokerAndPrefix(t, brokerFunc(
+				func(context.Context, webhook.EmailEvent) webhook.BrokerResult {
+					return webhook.BrokerResult{Outcome: webhook.BrokerForwarded}
+				}), test.domainPrefix)
+			var document map[string]any
+			if err := json.Unmarshal([]byte(testutil.MailPaceBody(t, "email.delivered")), &document); err != nil {
+				t.Fatal(err)
+			}
+			document["payload"].(map[string]any)["tags"] = test.tags
+			body, err := json.Marshal(document)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, testutil.SignedWebhookRequest(t, privateKey, string(body)))
+			if response.Code != http.StatusNoContent {
+				t.Fatalf("response = %d", response.Code)
+			}
+
+			spans := exporter.GetSpans()
+			if len(spans) != 1 {
+				t.Fatalf("span count = %d, want 1", len(spans))
+			}
+			stableID := spans[0].SpanContext.TraceID().String()
+			if test.useTag {
+				stableID = webhook.SelectCorrelationTag(test.tags).ID
+			}
+			wantBucket := telemetry.TraceSampleBucket(test.domainPrefix, stableID)
+			attributes := make(map[attribute.Key]attribute.Value)
+			for _, item := range spans[0].Attributes {
+				attributes[item.Key] = item.Value
+			}
+			if attributes["telemetry.class"].AsString() != "mail" ||
+				attributes["telemetry.sample.bucket"].AsInt64() != int64(wantBucket) {
+				t.Fatalf("unexpected sampling attributes: %+v", attributes)
+			}
+		})
 	}
 }
 
