@@ -129,6 +129,31 @@ func MailPaceBody(t testing.TB, event string) string {
 	return string(body)
 }
 
+func EspDoubleBody(t testing.TB, event string) string {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{
+		"event": event,
+		"payload": map[string]any{
+			"status":     strings.TrimPrefix(event, "email."),
+			"id":         42,
+			"domain_id":  7,
+			"created_at": "2026-10-26T03:20:00.000Z",
+			"updated_at": "2026-10-26T03:21:02.123456789Z",
+			"from":       "sender@example.com",
+			"to":         "recipient@example.com",
+			"subject":    "private subject",
+			"htmlbody":   "<p>private html</p>",
+			"textbody":   "private text",
+			"message_id": "<provider-42@esp-double.test>",
+			"tags":       []string{CorrelationTag, "other"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
 func ResendBody(t testing.TB, event string) string {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{

@@ -12,6 +12,7 @@ import (
 
 	"infra-mail-delivery-relay/internal/broker"
 	"infra-mail-delivery-relay/internal/config"
+	"infra-mail-delivery-relay/internal/espdouble"
 	"infra-mail-delivery-relay/internal/logging"
 	"infra-mail-delivery-relay/internal/maileroo"
 	"infra-mail-delivery-relay/internal/mailpace"
@@ -55,6 +56,9 @@ func run(args []string) int {
 	routes := map[string]webhook.ProviderRoute{
 		"mailpace": {
 			Provider: mailpace.New(settings.MailPacePublicKey), SuccessStatus: http.StatusNoContent,
+		},
+		"esp-double": {
+			Provider: espdouble.New(), SuccessStatus: http.StatusNoContent,
 		},
 		"maileroo": {
 			Provider: maileroo.New(settings.MailerooWebhookSecret), SuccessStatus: http.StatusOK,

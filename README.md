@@ -1,20 +1,22 @@
 # infra-mail-delivery-relay
 
-MailPace, Maileroo, and Resend webhook ingress and delivery relay. Each
-instance verifies signatures, normalizes payloads, and forwards terminal events
-for one origin to one target. It does not decode recipients or change suppression state.
+MailPace, ESP double, Maileroo, and Resend webhook ingress and delivery relay.
+Each instance normalizes payloads and forwards terminal events for one origin
+to one target. Real-provider routes verify signatures; the ClusterIP-only ESP
+double route is unsigned. The service does not decode recipients or change
+suppression state.
 
 ## Accepted hooks
 
-| MailPace event | Maileroo event | Resend event | Normalized kind |
-| --- | --- | --- | --- |
-| `email.queued` | `accepted` | `email.sent` | `queued` |
-| `email.delivered` | `delivered` | `email.delivered` | `delivered` |
-| `email.deferred` | `deferred` | `email.delivery_delayed` | `deferred` |
-| `email.bounced` | `rejected`, `failed` | `email.bounced`, `email.failed`, `email.suppressed` | `bounced` |
-| `email.spam` | `complained` | `email.complained` | `spam` |
+| MailPace / ESP double event | Maileroo event       | Resend event                                        | Normalized kind |
+| --------------------------- | -------------------- | --------------------------------------------------- | --------------- |
+| `email.queued`              | `accepted`           | `email.sent`                                        | `queued`        |
+| `email.delivered`           | `delivered`          | `email.delivered`                                   | `delivered`     |
+| `email.deferred`            | `deferred`           | `email.delivery_delayed`                            | `deferred`      |
+| `email.bounced`             | `rejected`, `failed` | `email.bounced`, `email.failed`, `email.suppressed` | `bounced`       |
+| `email.spam`                | `complained`         | `email.complained`                                  | `spam`          |
 
-Other authentic events are ignored. MailPace acknowledges them with 204;
+Other events are ignored. MailPace and ESP double acknowledge them with 204;
 Maileroo and Resend use 200.
 
 ## Endpoint
@@ -23,6 +25,9 @@ Maileroo and Resend use 200.
 POST /webhooks/mailpace
 Content-Type: application/json
 X-MailPace-Signature: <base64 Ed25519 signature>
+
+POST /webhooks/esp-double
+Content-Type: application/json
 
 POST /webhooks/maileroo
 Content-Type: application/json
@@ -35,22 +40,24 @@ svix-timestamp: <Unix seconds>
 svix-signature: <Svix HMAC-SHA256 signature>
 ```
 
-MailPace and Maileroo signatures cover the exact raw request body.
+The ESP double route accepts unsigned requests only from the private network;
+it is not exposed through the public gateway. MailPace and Maileroo signatures
+cover the exact raw request body.
 `MAILPACE_PUBLIC_KEY_B64` is the base64 Ed25519 public key from the MailPace
 domain. Maileroo uses HMAC-SHA256 with `MAILEROO_WEBHOOK_SECRET`. Resend uses
 `RESEND_WEBHOOK_SECRET` to verify the Svix signed content, which binds the
 event ID and timestamp to the raw body; timestamps older than five minutes are
 rejected.
 
-| Condition | Response |
-| --- | --- |
-| Supported, authentic event, ignored or accepted downstream | 204 MailPace, 200 Maileroo/Resend |
-| Supported event whose downstream delivery fails | 503 |
-| Unsupported, authentic event | 204 MailPace, 200 Maileroo/Resend |
-| Signed malformed JSON or invalid required fields | 400 |
-| Missing or incorrect signature | 401 |
-| Wrong method | 405 |
-| Wrong path | 404 |
+| Condition                                        | Response                                     |
+| ------------------------------------------------ | -------------------------------------------- |
+| Supported event, ignored or accepted downstream  | 204 MailPace/ESP double, 200 Maileroo/Resend |
+| Supported event whose downstream delivery fails  | 503                                          |
+| Unsupported event                                | 204 MailPace/ESP double, 200 Maileroo/Resend |
+| Signed malformed JSON or invalid required fields | 400                                          |
+| Missing or incorrect real-provider signature     | 401                                          |
+| Wrong method                                     | 405                                          |
+| Wrong path                                       | 404                                          |
 
 The request body is limited to 2 MiB. Successful responses have no body.
 Redelivery is safe and produces another telemetry occurrence. Consumers own
@@ -65,9 +72,9 @@ GET /readyz
 
 ## Request shape
 
-MailPace wraps the event in `{event, payload}`. This is a minimal accepted
-example; real payloads may include recipients, subjects, and message bodies,
-which this service does not decode or log.
+MailPace and ESP double wrap the event in `{event, payload}`. This is a minimal
+accepted example; real payloads may include recipients, subjects, and message
+bodies, which this service does not decode or log.
 
 ```json
 {
