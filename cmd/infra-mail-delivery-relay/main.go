@@ -55,21 +55,29 @@ func run(args []string) int {
 		return 1
 	}
 	routes := map[string]webhook.ProviderRoute{
-		"mailpace": {
-			Provider: mailpace.New(settings.MailPacePublicKey), SuccessStatus: http.StatusNoContent,
-		},
 		"esp-double": {
 			Provider: espdouble.New(), SuccessStatus: http.StatusNoContent,
 		},
-		"maileroo": {
+	}
+	if len(settings.MailPacePublicKey) > 0 {
+		routes["mailpace"] = webhook.ProviderRoute{
+			Provider: mailpace.New(settings.MailPacePublicKey), SuccessStatus: http.StatusNoContent,
+		}
+	}
+	if settings.MailerooWebhookSecret != "" {
+		routes["maileroo"] = webhook.ProviderRoute{
 			Provider: maileroo.New(settings.MailerooWebhookSecret), SuccessStatus: http.StatusOK,
-		},
-		"kingsmtp": {
+		}
+	}
+	if settings.KingSMTPPublicKey != nil {
+		routes["kingsmtp"] = webhook.ProviderRoute{
 			Provider: kingsmtp.New(settings.KingSMTPPublicKey), SuccessStatus: http.StatusOK,
-		},
-		"resend": {
+		}
+	}
+	if settings.ResendWebhookSecret != "" {
+		routes["resend"] = webhook.ProviderRoute{
 			Provider: resend.New(settings.ResendWebhookSecret), SuccessStatus: http.StatusOK,
-		},
+		}
 	}
 	deliveryBroker := broker.New(broker.Deps{Target: settings.Target})
 	server := &http.Server{

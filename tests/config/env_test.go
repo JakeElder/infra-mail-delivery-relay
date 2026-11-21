@@ -78,8 +78,8 @@ func TestEvaluateEnvReportsAllFailuresAndDefaults(t *testing.T) {
 		"PORT":                    "70000",
 		"LOG_LEVEL":               "verbose",
 	}))
-	if report.OK() || len(report.Errors) != 10 {
-		t.Fatalf("expected ten errors including missing target configuration: %v", report.Errors)
+	if report.OK() || len(report.Errors) != 7 {
+		t.Fatalf("expected seven errors including missing target configuration: %v", report.Errors)
 	}
 	byKey := make(map[string]config.EnvReportRow)
 	for _, row := range report.Rows {
@@ -93,6 +93,24 @@ func TestEvaluateEnvReportsAllFailuresAndDefaults(t *testing.T) {
 	}
 	if byKey["OTEL_SERVICE_NAME"].Display != "infra-mail-delivery-relay" {
 		t.Fatal("defaults did not materialize alongside validation errors")
+	}
+}
+
+func TestEvaluateEnvAllowsESPOnlyConfiguration(t *testing.T) {
+	values := testutil.ValidEnv()
+	for _, key := range []string{
+		"MAILPACE_PUBLIC_KEY_B64", "KING_SMTP_PUBLIC_KEY_PEM",
+		"MAILEROO_WEBHOOK_SECRET", "RESEND_WEBHOOK_SECRET",
+	} {
+		delete(values, key)
+	}
+	settings, report := config.Evaluate(testutil.Lookup(values))
+	if !report.OK() {
+		t.Fatalf("ESP-only configuration failed: %v", report.Errors)
+	}
+	if len(settings.MailPacePublicKey) != 0 || settings.KingSMTPPublicKey != nil ||
+		settings.MailerooWebhookSecret != "" || settings.ResendWebhookSecret != "" {
+		t.Fatalf("unexpected real-provider configuration: %+v", settings)
 	}
 }
 
@@ -145,7 +163,7 @@ func TestRenderEnvReportMatchesContract(t *testing.T) {
 	output := config.RenderEnvReport(report, false)
 	width := len("TELEMETRY_TRACE_DOMAIN_PREFIX")
 	missing := fmt.Sprintf("%-*s  %-7s  %s\n",
-		width, "MAILPACE_PUBLIC_KEY_B64", config.SourceMissing, "(not set)")
+		width, "ACCEPT_ORIGIN", config.SourceMissing, "(not set)")
 	if !strings.Contains(output, missing) {
 		t.Fatalf("unexpected report alignment:\n%s", output)
 	}

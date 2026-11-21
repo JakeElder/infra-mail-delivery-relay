@@ -112,12 +112,26 @@ func parseTargetURL(value string) (any, error) {
 	return value, nil
 }
 
+func parseOptionalPublicKey(value string) (any, error) {
+	if value == "" {
+		return ed25519.PublicKey(nil), nil
+	}
+	return parsePublicKey(value)
+}
+
 func parsePublicKey(value string) (any, error) {
 	key, err := base64.StdEncoding.DecodeString(value)
 	if err != nil || len(key) != ed25519.PublicKeySize {
 		return nil, errors.New("expected a base64-encoded Ed25519 public key")
 	}
 	return ed25519.PublicKey(key), nil
+}
+
+func parseOptionalRSAPublicKey(value string) (any, error) {
+	if value == "" {
+		return (*rsa.PublicKey)(nil), nil
+	}
+	return parseRSAPublicKey(value)
 }
 
 func parseRSAPublicKey(value string) (any, error) {
@@ -140,10 +154,10 @@ func parseRSAPublicKey(value string) (any, error) {
 }
 
 var envSpecs = []envSpec{
-	{key: "MAILPACE_PUBLIC_KEY_B64", required: true, parse: parsePublicKey},
-	{key: "KING_SMTP_PUBLIC_KEY_PEM", required: true, parse: parseRSAPublicKey},
-	{key: "MAILEROO_WEBHOOK_SECRET", required: true, mask: maskToken, parse: parseString},
-	{key: "RESEND_WEBHOOK_SECRET", required: true, mask: maskToken, parse: parseString},
+	{key: "MAILPACE_PUBLIC_KEY_B64", defaultValue: "", hasDefault: true, parse: parseOptionalPublicKey},
+	{key: "KING_SMTP_PUBLIC_KEY_PEM", defaultValue: "", hasDefault: true, parse: parseOptionalRSAPublicKey},
+	{key: "MAILEROO_WEBHOOK_SECRET", defaultValue: "", hasDefault: true, mask: maskToken, parse: func(value string) (any, error) { return value, nil }},
+	{key: "RESEND_WEBHOOK_SECRET", defaultValue: "", hasDefault: true, mask: maskToken, parse: func(value string) (any, error) { return value, nil }},
 	{key: "ACCEPT_ORIGIN", required: true, parse: parseString},
 	{key: "TARGET_URL", required: true, parse: parseTargetURL},
 	{key: "TARGET_BEARER_AUTH_TOKEN", required: true, mask: maskToken, parse: parseString},

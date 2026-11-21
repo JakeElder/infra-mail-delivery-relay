@@ -216,14 +216,16 @@ HTTP/1.1 204 No Content
 
 Required:
 
-- `MAILPACE_PUBLIC_KEY_B64`: base64 Ed25519 public key.
-- `MAILEROO_WEBHOOK_SECRET`: shared secret for Maileroo HMAC signatures.
-- `RESEND_WEBHOOK_SECRET`: signing secret for Resend Svix signatures.
-- `KING_SMTP_PUBLIC_KEY_PEM`: PEM RSA public key for KingSMTP signatures.
 - `ACCEPT_ORIGIN`: the correlation-tag origin accepted by this instance.
 - `TARGET_URL`: absolute HTTP or HTTPS delivery endpoint, without credentials.
 - `TARGET_BEARER_AUTH_TOKEN`: bearer token sent to the target.
 - `OTEL_EXPORTER_OTLP_ENDPOINT`: for example `http://10.10.0.141:4318`.
+
+The private ESP-double route is always enabled. Each real-provider route is
+enabled only when its credential is present: `MAILPACE_PUBLIC_KEY_B64`,
+`MAILEROO_WEBHOOK_SECRET`, `RESEND_WEBHOOK_SECRET`, or
+`KING_SMTP_PUBLIC_KEY_PEM`. This allows an ESP-double-only relay without dummy
+real-provider keys.
 
 The MailPace public key is non-secret configuration. The target bearer token
 and ESP shared secrets require secret storage and masked environment reporting.
