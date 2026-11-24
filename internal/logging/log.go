@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"infra-mail-delivery-relay/internal/config"
+	"infra-mail-delivery-relay/internal/e2ebaggage"
 
 	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/otel/sdk/log"
@@ -109,15 +110,16 @@ func (h *traceHandler) Enabled(ctx context.Context, level slog.Level) bool {
 
 func (h *traceHandler) Handle(ctx context.Context, record slog.Record) error {
 	spanContext := trace.SpanContextFromContext(ctx)
-	if !spanContext.IsValid() {
-		return h.next.Handle(ctx, record)
-	}
 	decorated := slog.NewRecord(record.Time, record.Level, record.Message, record.PC)
-	decorated.AddAttrs(
-		slog.String("trace_id", spanContext.TraceID().String()),
-		slog.String("span_id", spanContext.SpanID().String()),
-		slog.String("trace_flags", fmt.Sprintf("%02x", byte(spanContext.TraceFlags()))),
-	)
+	if spanContext.IsValid() {
+		decorated.AddAttrs(
+			slog.String("trace_id", spanContext.TraceID().String()),
+			slog.String("span_id", spanContext.SpanID().String()),
+			slog.String("trace_flags", fmt.Sprintf("%02x", byte(spanContext.TraceFlags()))),
+		)
+	}
+	// Validated e2e baggage labels every record, span or not.
+	decorated.AddAttrs(e2ebaggage.Attrs(ctx)...)
 	record.Attrs(func(attr slog.Attr) bool {
 		decorated.AddAttrs(attr)
 		return true

@@ -2,7 +2,10 @@ package config
 
 import (
 	"crypto/ed25519"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -21,14 +24,20 @@ type Target struct {
 	Token  string
 }
 
+const DefaultTraceDomainPrefix = "2pm-trace"
+
 type Config struct {
-	MailPacePublicKey    ed25519.PublicKey
-	Target               Target
-	OTELEnabled          bool
-	OTELServiceName      string
-	OTELExporterEndpoint string
-	Port                 int
-	LogLevel             slog.Level
+	MailPacePublicKey     ed25519.PublicKey
+	KingSMTPPublicKey     *rsa.PublicKey
+	MailerooWebhookSecret string
+	ResendWebhookSecret   string
+	Target                Target
+	OTELEnabled           bool
+	OTELServiceName       string
+	OTELExporterEndpoint  string
+	TraceDomainPrefix     string
+	Port                  int
+	LogLevel              slog.Level
 }
 
 type envSpec struct {
@@ -103,6 +112,13 @@ func parseTargetURL(value string) (any, error) {
 	return value, nil
 }
 
+func parseOptionalPublicKey(value string) (any, error) {
+	if value == "" {
+		return ed25519.PublicKey(nil), nil
+	}
+	return parsePublicKey(value)
+}
+
 func parsePublicKey(value string) (any, error) {
 	key, err := base64.StdEncoding.DecodeString(value)
 	if err != nil || len(key) != ed25519.PublicKeySize {
@@ -111,8 +127,37 @@ func parsePublicKey(value string) (any, error) {
 	return ed25519.PublicKey(key), nil
 }
 
+func parseOptionalRSAPublicKey(value string) (any, error) {
+	if value == "" {
+		return (*rsa.PublicKey)(nil), nil
+	}
+	return parseRSAPublicKey(value)
+}
+
+func parseRSAPublicKey(value string) (any, error) {
+	block, _ := pem.Decode([]byte(value))
+	if block == nil {
+		return nil, errors.New("expected a PEM-encoded RSA public key")
+	}
+	if key, err := x509.ParsePKCS1PublicKey(block.Bytes); err == nil {
+		return key, nil
+	}
+	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return nil, errors.New("expected a PEM-encoded RSA public key")
+	}
+	key, ok := parsed.(*rsa.PublicKey)
+	if !ok {
+		return nil, errors.New("expected a PEM-encoded RSA public key")
+	}
+	return key, nil
+}
+
 var envSpecs = []envSpec{
-	{key: "MAILPACE_PUBLIC_KEY", required: true, parse: parsePublicKey},
+	{key: "MAILPACE_PUBLIC_KEY_B64", defaultValue: "", hasDefault: true, parse: parseOptionalPublicKey},
+	{key: "KING_SMTP_PUBLIC_KEY_PEM", defaultValue: "", hasDefault: true, parse: parseOptionalRSAPublicKey},
+	{key: "MAILEROO_WEBHOOK_SECRET", defaultValue: "", hasDefault: true, mask: maskToken, parse: func(value string) (any, error) { return value, nil }},
+	{key: "RESEND_WEBHOOK_SECRET", defaultValue: "", hasDefault: true, mask: maskToken, parse: func(value string) (any, error) { return value, nil }},
 	{key: "ACCEPT_ORIGIN", required: true, parse: parseString},
 	{key: "TARGET_URL", required: true, parse: parseTargetURL},
 	{key: "TARGET_BEARER_AUTH_TOKEN", required: true, mask: maskToken, parse: parseString},
@@ -120,6 +165,7 @@ var envSpecs = []envSpec{
 	{key: "OTEL_SERVICE_NAME", defaultValue: "infra-mail-delivery-relay", hasDefault: true, parse: parseString},
 	{key: "OTEL_EXPORTER_OTLP_ENDPOINT", required: true, parse: parseEndpoint},
 	{key: "OTEL_RESOURCE_ATTRIBUTES", defaultValue: "", hasDefault: true, parse: func(value string) (any, error) { return value, nil }},
+	{key: "TELEMETRY_TRACE_DOMAIN_PREFIX", defaultValue: DefaultTraceDomainPrefix, hasDefault: true, parse: parseString},
 	{key: "PORT", defaultValue: "8080", hasDefault: true, parse: parsePort},
 	{key: "LOG_LEVEL", defaultValue: "info", hasDefault: true, parse: parseLogLevel},
 }
@@ -185,7 +231,10 @@ func Evaluate(lookup Lookup) (Config, EnvReport) {
 		return Config{}, report
 	}
 	return Config{
-		MailPacePublicKey: values["MAILPACE_PUBLIC_KEY"].(ed25519.PublicKey),
+		MailPacePublicKey:     values["MAILPACE_PUBLIC_KEY_B64"].(ed25519.PublicKey),
+		KingSMTPPublicKey:     values["KING_SMTP_PUBLIC_KEY_PEM"].(*rsa.PublicKey),
+		MailerooWebhookSecret: values["MAILEROO_WEBHOOK_SECRET"].(string),
+		ResendWebhookSecret:   values["RESEND_WEBHOOK_SECRET"].(string),
 		Target: Target{
 			Origin: values["ACCEPT_ORIGIN"].(string),
 			URL:    values["TARGET_URL"].(string),
@@ -194,6 +243,7 @@ func Evaluate(lookup Lookup) (Config, EnvReport) {
 		OTELEnabled:          values["OTEL_ENABLED"].(bool),
 		OTELServiceName:      values["OTEL_SERVICE_NAME"].(string),
 		OTELExporterEndpoint: values["OTEL_EXPORTER_OTLP_ENDPOINT"].(string),
+		TraceDomainPrefix:    values["TELEMETRY_TRACE_DOMAIN_PREFIX"].(string),
 		Port:                 values["PORT"].(int),
 		LogLevel:             values["LOG_LEVEL"].(slog.Level),
 	}, report

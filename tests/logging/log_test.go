@@ -13,6 +13,7 @@ import (
 	"infra-mail-delivery-relay/tests/testutil"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/baggage"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
@@ -109,6 +110,31 @@ func TestTraceFieldsPrecedeEventFields(t *testing.T) {
 		if !strings.Contains(logs, want) {
 			t.Fatalf("logs missing %q:\n%s", want, logs)
 		}
+	}
+}
+
+func TestE2EBaggageLabelsEveryRecord(t *testing.T) {
+	var output bytes.Buffer
+	logger := logging.New(&output, slog.LevelInfo, false, nil)
+	header := "e2e.suite=2pm-web-mail-flow," +
+		"e2e.run_id=01234567-89ab-cdef-0123-456789abcdef,recipient=a@b.io"
+	parsed, err := baggage.Parse(header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := baggage.ContextWithBaggage(context.Background(), parsed)
+	logger.InfoContext(ctx, "webhook delivered", "event.name", "mail.webhook.delivered")
+	logs := output.String()
+	for _, want := range []string{
+		`e2e.suite: "2pm-web-mail-flow"`,
+		`e2e.run_id: "01234567-89ab-cdef-0123-456789abcdef"`,
+	} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("logs missing %q:\n%s", want, logs)
+		}
+	}
+	if strings.Contains(logs, "recipient") {
+		t.Fatalf("arbitrary baggage leaked into logs:\n%s", logs)
 	}
 }
 

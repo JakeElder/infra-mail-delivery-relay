@@ -6,23 +6,32 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"time"
 
 	"infra-mail-delivery-relay/internal/config"
+	"infra-mail-delivery-relay/internal/e2ebaggage"
 	"infra-mail-delivery-relay/internal/logging"
 
+	"go.opentelemetry.io/contrib/processors/baggagecopy"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/log"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 type Telemetry struct {
-	traces *sdktrace.TracerProvider
-	logs   *log.LoggerProvider
+	traces  *sdktrace.TracerProvider
+	logs    *log.LoggerProvider
+	metrics *sdkmetric.MeterProvider
+	Meter   metric.Meter
 }
 
 func Setup(
@@ -36,7 +45,7 @@ func Setup(
 	))
 	if !settings.OTELEnabled {
 		return logging.New(stdout, settings.LogLevel, config.IsTerminal(stdout), nil),
-			&Telemetry{}, nil
+			&Telemetry{Meter: otel.Meter("infra-mail-delivery-relay")}, nil
 	}
 
 	// Later detectors override earlier resource attributes; env is last.
@@ -61,6 +70,7 @@ func Setup(
 	}
 	traces := sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(traceExporter),
+		sdktrace.WithSpanProcessor(baggagecopy.NewSpanProcessor(e2ebaggage.Valid)),
 		sdktrace.WithResource(res),
 	)
 	logExporter, err := otlploghttp.New(ctx,
@@ -75,9 +85,29 @@ func Setup(
 		log.WithResource(res),
 		log.WithProcessor(&logging.LowercaseSeverityProcessor{Next: batch}),
 	)
+	metricExporter, err := otlpmetrichttp.New(ctx,
+		otlpmetrichttp.WithEndpointURL(settings.OTELExporterEndpoint+"/v1/metrics"),
+		otlpmetrichttp.WithTemporalitySelector(func(sdkmetric.InstrumentKind) metricdata.Temporality {
+			return metricdata.CumulativeTemporality
+		}),
+	)
+	if err != nil {
+		_ = traces.Shutdown(context.Background())
+		_ = logs.Shutdown(context.Background())
+		return nil, nil, err
+	}
+	meters := sdkmetric.NewMeterProvider(
+		sdkmetric.WithResource(res),
+		sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metricExporter,
+			sdkmetric.WithInterval(15*time.Second))),
+	)
 	otel.SetTracerProvider(traces)
+	otel.SetMeterProvider(meters)
 	return logging.New(stdout, settings.LogLevel, config.IsTerminal(stdout), logs),
-		&Telemetry{traces: traces, logs: logs}, nil
+		&Telemetry{
+			traces: traces, logs: logs, metrics: meters,
+			Meter: meters.Meter("infra-mail-delivery-relay"),
+		}, nil
 }
 
 func environmentName() string {
@@ -95,6 +125,9 @@ func (t *Telemetry) Shutdown(ctx context.Context) error {
 	}
 	if t.logs != nil {
 		errs = append(errs, t.logs.Shutdown(ctx))
+	}
+	if t.metrics != nil {
+		errs = append(errs, t.metrics.Shutdown(ctx))
 	}
 	return errors.Join(errs...)
 }

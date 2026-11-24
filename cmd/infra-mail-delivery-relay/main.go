@@ -12,8 +12,12 @@ import (
 
 	"infra-mail-delivery-relay/internal/broker"
 	"infra-mail-delivery-relay/internal/config"
+	"infra-mail-delivery-relay/internal/espdouble"
+	"infra-mail-delivery-relay/internal/kingsmtp"
 	"infra-mail-delivery-relay/internal/logging"
+	"infra-mail-delivery-relay/internal/maileroo"
 	"infra-mail-delivery-relay/internal/mailpace"
+	"infra-mail-delivery-relay/internal/resend"
 	"infra-mail-delivery-relay/internal/telemetry"
 	"infra-mail-delivery-relay/internal/webhook"
 )
@@ -40,15 +44,47 @@ func run(args []string) int {
 		return 1
 	}
 	if settings.OTELEnabled {
-		logger.Info("otel traces enabled", "endpoint", settings.OTELExporterEndpoint)
+		logger.Info("otel traces and metrics enabled", "endpoint", settings.OTELExporterEndpoint)
 	}
 	logger.Info("starting", "port", settings.Port, "env", logging.EnvReportValue(report))
 
-	provider := mailpace.New(settings.MailPacePublicKey)
+	mailMetrics, err := webhook.NewMetrics(telemetryProviders.Meter)
+	if err != nil {
+		logger.Error("metrics initialization failed")
+		_ = telemetryProviders.Shutdown(context.Background())
+		return 1
+	}
+	routes := map[string]webhook.ProviderRoute{
+		"esp-double": {
+			Provider: espdouble.New(), SuccessStatus: http.StatusNoContent,
+		},
+	}
+	if len(settings.MailPacePublicKey) > 0 {
+		routes["mailpace"] = webhook.ProviderRoute{
+			Provider: mailpace.New(settings.MailPacePublicKey), SuccessStatus: http.StatusNoContent,
+		}
+	}
+	if settings.MailerooWebhookSecret != "" {
+		routes["maileroo"] = webhook.ProviderRoute{
+			Provider: maileroo.New(settings.MailerooWebhookSecret), SuccessStatus: http.StatusOK,
+		}
+	}
+	if settings.KingSMTPPublicKey != nil {
+		routes["kingsmtp"] = webhook.ProviderRoute{
+			Provider: kingsmtp.New(settings.KingSMTPPublicKey), SuccessStatus: http.StatusOK,
+		}
+	}
+	if settings.ResendWebhookSecret != "" {
+		routes["resend"] = webhook.ProviderRoute{
+			Provider: resend.New(settings.ResendWebhookSecret), SuccessStatus: http.StatusOK,
+		}
+	}
 	deliveryBroker := broker.New(broker.Deps{Target: settings.Target})
 	server := &http.Server{
-		Addr:              fmt.Sprintf(":%d", settings.Port),
-		Handler:           webhook.NewServer(provider, deliveryBroker, logger),
+		Addr: fmt.Sprintf(":%d", settings.Port),
+		Handler: webhook.NewServer(
+			routes, deliveryBroker, logger, mailMetrics, settings.TraceDomainPrefix,
+		),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

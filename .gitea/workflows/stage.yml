@@ -1,0 +1,45 @@
+name: stage
+
+# Develop publishes immutable SHA images. A consuming application's chart
+# owns deployment configuration and image tags; CI never deploys the relay.
+on:
+  push:
+    branches: [develop]
+
+concurrency:
+  group: stage-develop
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    runs-on: self-hosted
+    if: ${{ !contains(github.event.head_commit.message, '[skip ci]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: compute image tag
+        run: |
+          IMAGE_TAG="${GITHUB_SHA::8}"
+          echo "computed image tag: $IMAGE_TAG"
+          echo "IMAGE_TAG=$IMAGE_TAG" >> "$GITHUB_ENV"
+
+      - name: vet + test
+        run: |
+          docker build --target tools -t infra-mail-delivery-relay-tools .
+          docker run --rm \
+            -v "$PWD":/src \
+            -v infra-mail-delivery-relay-go-mod:/go/pkg/mod \
+            -v infra-mail-delivery-relay-go-build:/root/.cache/go-build \
+            -w /src infra-mail-delivery-relay-tools \
+            sh -c "go vet ./... && go test ./..."
+
+      - name: build + push image
+        env:
+          DOCKER_BUILDKIT: "1"
+          BUILDKIT_PROGRESS: "plain"
+        run: |
+          set -e
+          echo "${{ secrets.REGISTRY_TOKEN }}" | docker login 10.10.0.31:3000 -u jake --password-stdin
+          IMG=10.10.0.31:3000/infra/infra-mail-delivery-relay:$IMAGE_TAG
+          docker build -t "$IMG" .
+          docker push "$IMG"
